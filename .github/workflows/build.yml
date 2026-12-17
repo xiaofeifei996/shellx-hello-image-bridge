@@ -1,0 +1,75 @@
+name: Build RootHide image bridge
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: roothide-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  THEOS: ${{ github.workspace }}/theos-roothide
+  THEOS_IGNORE_PARALLEL_BUILDING_NOTICE: 'yes'
+  THEOS_PLATFORM_DEB_COMPRESSION_TYPE: gzip
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source structure
+        run: |
+          sh -n build.sh
+          python3 scripts/verify.py --source-only
+      - name: Checkout real RootHide Theos
+        uses: actions/checkout@v4
+        with:
+          repository: roothide/theos
+          ref: 09a05c56b0d47aa2f1b2a9b56273fbaf6d9353c2
+          path: theos-roothide
+          submodules: recursive
+      - name: Install pinned SDK and prebuilt ldid
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_STAGE="$RUNNER_TEMP/shellx-sdks"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$SDK_STAGE"
+          git -C "$SDK_STAGE" sparse-checkout set iPhoneOS16.5.sdk
+          mkdir -p "$THEOS/sdks" "$RUNNER_TEMP/shellx-bin"
+          cp -R "$SDK_STAGE/iPhoneOS16.5.sdk" "$THEOS/sdks/"
+          test -f "$THEOS/sdks/iPhoneOS16.5.sdk/System/Library/Frameworks/Foundation.framework/Headers/Foundation.h"
+          curl --fail --location --retry 3 --max-time 180 https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64 -o "$RUNNER_TEMP/shellx-bin/ldid"
+          chmod +x "$RUNNER_TEMP/shellx-bin/ldid"
+          echo "$RUNNER_TEMP/shellx-bin" >> "$GITHUB_PATH"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+      - name: Build and audit RootHide package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="5.2.0-${GITHUB_RUN_NUMBER}"
+          export VERSION
+          python3 -c 'import os,pathlib,re;p=pathlib.Path("control");p.write_text(re.sub(r"(?m)^Version: .*", "Version: "+os.environ["VERSION"],p.read_text()))'
+          mkdir -p evidence
+          xcodebuild -version > evidence/build-environment.txt
+          git -C "$THEOS" rev-parse HEAD >> evidence/build-environment.txt
+          git -C "$THEOS" submodule status --recursive >> evidence/build-environment.txt
+          git -C "$RUNNER_TEMP/shellx-sdks" rev-parse HEAD >> evidence/build-environment.txt
+          sh build.sh roothide 2>&1 | tee evidence/build.log
+          python3 scripts/verify.py --packages packages --output evidence/package-verification.json
+          shasum -a 256 packages/*.deb | tee evidence/SHA256SUMS
+          for f in .theos/_/Library/MobileSubstrate/DynamicLibraries/*.dylib; do
+            xcrun lipo -info "$f"
+            xcrun otool -L "$f"
+          done > evidence/macho-loads.txt
+          printf 'EXPERIMENTAL: compiled and statically audited; not device-tested.\n' >> "$GITHUB_STEP_SUMMARY"
+          cat evidence/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload package and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: shellx-hello-image-bridge-roothide
+          path: |
+            packages/*.deb
+            evidence/
+          if-no-files-found: error

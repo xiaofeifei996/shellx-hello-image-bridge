@@ -1,0 +1,9 @@
+Package: com.axs.shellxhellobridge
+Name: SHELLX × Hello 图片桥
+Version: 5.2.0
+Architecture: iphoneos-arm
+Description: Register Hello image actions in SHELLX without Snapper3.
+Maintainer: Axs
+Author: Axs
+Section: Axs-Tweaks
+Depends: mobilesubstrate, firmware (>= 15.0), com.iosdump.shellx (>= 11.3), cn.zqbb.hello.keyboard.ai (= 6.8.0-8)

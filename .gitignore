@@ -1,0 +1,13 @@
+.git/
+.theos/
+packages/
+evidence/
+theos-roothide/
+__pycache__/
+*.pyc
+*.deb
+*.dylib
+*.ipa
+*.key
+.env
+.DS_Store
