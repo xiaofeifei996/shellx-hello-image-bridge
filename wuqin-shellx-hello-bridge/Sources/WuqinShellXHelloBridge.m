@@ -139,7 +139,7 @@ static void wuqin_shellxhellobridge_requestScreenshotUI(void) {
 - (BOOL)shouldRegister { return wuqin_shellxhellobridge_launcherAvailable(); }
 - (BOOL)showInSettings { return YES; }
 - (BOOL)disabledInitially { return NO; }
-- (NSString *)name { return @"Hello 截图入口"; }
+- (NSString *)name { return @"Hello 截图"; }
 - (NSString *)info { return @"关闭 SHELLX 后请求 Hello 自有截图界面（测试入口）"; }
 - (NSString *)tweakIdentifier { return @"com.wuqin.shellxhellobridge"; }
 - (NSString *)email { return @""; }

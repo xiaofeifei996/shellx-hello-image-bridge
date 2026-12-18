@@ -34,7 +34,7 @@ check('WuqinShellXHelloBridgeRetainedActions addObject:plugin' in SRC, 'retain r
 launcher = SRC.split('@implementation WuqinShellXHelloBridgeLauncherPlugin', 1)[1].split('@end', 1)[0]
 check('bottomPluginActionTapped' in launcher, 'launcher tap entry')
 check('isBottomPlugin' in launcher, 'bottom menu location')
-check('Hello 截图入口' in launcher, 'visible menu label')
+check('Hello 截图' in launcher, 'visible menu label')
 check('processImage:' not in launcher, 'launcher has no image handler')
 check('internal_doActionBarAction:' not in launcher, 'launcher does not impersonate image action')
 check('tweakIdentifier { return @"com.wuqin.shellxhellobridge"; }' in launcher, 'wuqin tweak identifier')
