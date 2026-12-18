@@ -1,4 +1,4 @@
-# wuqin SHELLX × Hello 图片桥接整合版
+# SHELLX × Hello 融合菜单
 
 单一 RootHide tweak，合并两个菜单能力：
 

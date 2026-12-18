@@ -1,4 +1,4 @@
-# Wuqin SHELLX × Hello image bridge + launcher
+# SHELLX × Hello 融合菜单
 
 This hand-written project intentionally avoids importing a tweak-development skill template. It combines the prior native image-action bridge and experimental screenshot UI launcher in one RootHide tweak.
 

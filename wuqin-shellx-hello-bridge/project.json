@@ -1,7 +1,7 @@
 {
   "name": "WuqinShellXHelloBridge",
   "package": "com.wuqin.shellxhellobridge",
-  "display_name": "wuqin SHELLX × Hello 图片桥接整合版",
+  "display_name": "SHELLX × Hello 融合菜单",
   "version": "1.0.0-1",
   "target": "com.apple.springboard",
   "architectures": ["arm64", "arm64e"],
