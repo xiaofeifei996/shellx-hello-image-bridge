@@ -214,8 +214,12 @@ static void wuqin_shellxhellobridge_registerLauncher(
     }
 }
 
+extern void wuqin_shellxhellobridge_installURLRouting(void (*request)(void));
+
 static void wuqin_shellxhellobridge_registerAll(void) {
     NSCAssert([NSThread isMainThread], @"Registration must run on the main queue");
+    // Independent of menu discovery; unsupported URL signatures are left alone.
+    wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);
     Class managerClass = NSClassFromString(@"SHELLXPluginManager");
     if (![managerClass respondsToSelector:@selector(sharedInstance)]) return;
     @try {

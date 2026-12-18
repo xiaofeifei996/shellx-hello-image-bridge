@@ -28,4 +28,11 @@ python3 scripts/verify.py --source-only
 python3 scripts/test_merge.py
 ```
 
-The source regression is static inspection, not Objective-C compilation or runtime/UI testing. This repository has not yet produced a package.
+The source regression is static inspection, not Objective-C compilation or runtime/UI testing. Versions through 1.0.0-5 were packaged previously; the new URL entry requires separate validation.
+
+## URL regression scope
+
+`python3 scripts/test_url_match.py` compiles the production C matcher and runs exact-match, mutation and negative cases on the host.
+`python3 scripts/test_url_runtime.py` requires macOS: it compiles the actual production adapter with Foundation and a mock `MSHookMessageEx`. It exercises BOOL/void ABIs, invalid-signature refusal, once-only installation, missing-class retry, matching URL consumption and original argument/return forwarding. It does not exercise the actual Substrate injector or SpringBoard/Hello runtime.
+
+Manual device checks remain unperformed: open `prefs://root=shellx_hello` from the chosen caller once, observe Hello selection/toolbar, and check that native `shellx_freeze/full/area` still work. No notification, install, Frida, unlock, respring or reboot is part of the offline test suite. Do not automatically retry a missing UI.

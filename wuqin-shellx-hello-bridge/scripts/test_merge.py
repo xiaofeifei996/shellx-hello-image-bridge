@@ -11,6 +11,8 @@ SRC = (ROOT / 'Sources/WuqinShellXHelloBridge.m').read_text()
 CONTROL = (ROOT / 'control').read_text()
 MAKE = (ROOT / 'Makefile').read_text()
 README = (ROOT / 'README.md').read_text()
+ROUTER = (ROOT / 'Sources/WuqinShellXHelloBridgeURLRouting.m').read_text()
+MATCHER = (ROOT / 'Sources/WuqinShellXHelloBridgeURLMatch.h').read_text()
 passed = 0
 
 def check(condition, label):
@@ -53,10 +55,24 @@ check('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in CONTROL, 'pinned Hello dependen
 check('com.iosdump.shellx (= 11.3)' in CONTROL, 'pinned SHELLX dependency')
 check('Conflicts: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'replace separate prior packages')
 check('Replaces: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'package migration metadata')
-check(MAKE.count('_FILES =') == 1 and 'Sources/WuqinShellXHelloBridge.m' in MAKE, 'single compiled implementation')
+check(MAKE.count('_FILES =') == 1 and 'Sources/WuqinShellXHelloBridge.m Sources/WuqinShellXHelloBridgeURLRouting.m' in MAKE, 'one tweak with two implementation modules')
 check('ARCHS = arm64 arm64e' in (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text(), 'dual architecture')
 filter_plist = plistlib.loads((ROOT / 'WuqinShellXHelloBridge.plist').read_bytes())
 check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'SpringBoard-only filter')
 check('com.wuqin.shellxhellobridge' in README, 'documentation uses wuqin package')
 check('com.axs.shellxhellolauncher.open' in README, 'document the legacy runtime ID')
+# The URL adapter must share, not clone, the existing screenshot requester.
+check('wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);' in SRC, 'URL and menu share requester')
+check('NSClassFromString(@"SpringBoard")' in ROUTER, 'hook SpringBoard only')
+check('applicationOpenURL:publicURLsOnly:' in ROUTER and 'applicationOpenURL:' in ROUTER, 'legacy native URL dispatch entry points')
+check('method_copyArgumentType' in ROUTER and 'method_copyReturnType' in ROUTER and 'method_getNumberOfArguments' in ROUTER, 'runtime ABI guard')
+check('WuqinShellXHelloBridgeURLSingleInstalled' in ROUTER and 'WuqinShellXHelloBridgeURLPublicInstalled' in ROUTER, 'per-selector once-only installation')
+check(ROUTER.count('WuqinShellXHelloBridgeURLRequest();') == 1, 'one callback site for recognized URLs')
+check('notify_post(' not in ROUTER, 'URL adapter cannot duplicate notification delivery')
+check('isKindOfClass:[NSURL class]' in ROUTER, 'reject non-URL objects')
+check('length - offset == sizeof(target) - 1' in MATCHER and
+      'memcmp(value + offset, target, sizeof(target) - 1) == 0' in MATCHER,
+      'exact length and byte equality, not prefix')
+check('WuqinShellXHelloBridge_LIBRARIES = substrate' in MAKE, 'link hook provider')
+check('prefs://root=shellx_hello' in README, 'document canonical call URL')
 print(f'PASS merged-source regression: {passed} assertions (static only; not Objective-C compile/device test)')

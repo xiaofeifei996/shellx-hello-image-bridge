@@ -30,6 +30,9 @@ def source():
     require('[plugin processImage:' not in text, 'Bridge must not submit images itself')
     require('internal_doActionBarAction:' not in text, 'Launcher must not reuse an image-action selector')
     require('com.axs.shellxhellolauncher.open' in text, 'Legacy launcher ID must remain for deduplication')
+    router = (ROOT / 'Sources' / (NAME + 'URLRouting.m')).read_text()
+    require('MSHookMessageEx' in router and 'method_copyReturnType' in router, 'URL hook must check ABI')
+    require('Sources/' + NAME + 'URLRouting.m' in (ROOT / 'Makefile').read_text(), 'Missing compiled URL adapter')
     filt = plistlib.loads((ROOT / (NAME + '.plist')).read_bytes())
     require(filt == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Unexpected injection scope')
     workflow_path = ROOT.parent / '.github/workflows/wuqin-merged.yml'

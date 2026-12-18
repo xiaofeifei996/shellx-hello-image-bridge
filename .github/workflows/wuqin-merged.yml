@@ -1,7 +1,7 @@
 name: Build wuqin combined RootHide package
 on:
   push:
-    branches: [wuqin-merged-1.0.0]
+    branches: [wuqin-hello-url]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,11 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate wuqin source
+        shell: bash
         run: |
+          set -euo pipefail
           cd wuqin-shellx-hello-bridge
           sh -n build.sh
           python3 scripts/verify.py --source-only
           python3 scripts/test_merge.py
+          mkdir -p evidence
+          python3 scripts/test_url_match.py | tee evidence/host-url-match.txt
+          python3 scripts/test_url_runtime.py | tee evidence/host-url-runtime.txt
       - name: Checkout pinned RootHide Theos
         uses: actions/checkout@v4
         with:
