@@ -40,7 +40,7 @@ static void axs_shellxhellolauncher_request(void) {
         return;
     }
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (AxsShellXHelloLauncherPending || now - AxsShellXHelloLauncherLastTap < 0.3) return;
+    if (AxsShellXHelloLauncherPending || now - AxsShellXHelloLauncherLastTap < 0.0) return;
     AxsShellXHelloLauncherPending = YES;
     AxsShellXHelloLauncherLastTap = now;
     NSUInteger request = ++AxsShellXHelloLauncherRequestCount;

@@ -1,7 +1,7 @@
 name: Build RootHide Hello launcher
 on:
   push:
-    branches: [launcher-0.1.4]
+    branches: [launcher-0.1.5]
 permissions:
   contents: read
 concurrency:
@@ -62,13 +62,13 @@ jobs:
             xcrun otool -arch all -hv "$f"
             xcrun otool -arch all -L "$f"
           done > evidence/macho-loads.txt
-          printf 'EXPERIMENTAL 0.1.4: dual-architecture compiled and code-page audited; NOT device or UI tested.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf 'EXPERIMENTAL 0.1.5: dual-architecture compiled and code-page audited; NOT device or UI tested.\n' >> "$GITHUB_STEP_SUMMARY"
           cat evidence/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - name: Upload package and evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shellx-hello-launcher-0.1.4-roothide
+          name: shellx-hello-launcher-0.1.5-roothide
           path: |
             packages/*.deb
             evidence/

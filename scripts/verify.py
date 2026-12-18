@@ -25,7 +25,7 @@ def source():
     require('- (void)bottomPluginActionTapped { axs_shellxhellolauncher_request(); }' in text, 'Wrong action entry')
     require('- (void)processImage:' not in text and '- (void)internal_doActionBarAction:' not in text, 'Wrong dispatcher priority')
     require('method_setImplementation' not in text and 'MSHook' not in text and 'dlopen' not in text, 'No runtime hooks/load forcing')
-    require('AxsShellXHelloLauncherPending || now - AxsShellXHelloLauncherLastTap < 0.3' in text, 'Missing debounce')
+    require('AxsShellXHelloLauncherPending || now - AxsShellXHelloLauncherLastTap < 0.0' in text, 'Missing zero-time debounce')
     require('dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.0 * NSEC_PER_SEC)),\n                   dispatch_get_main_queue(), ^{' in text, 'Expected 0ms asynchronous main-queue handoff')
     require('0.15 * NSEC_PER_SEC' not in text and '0.35 * NSEC_PER_SEC' not in text, 'Unexpected fixed handoff wait')
     initializer = text.split('__attribute__((constructor))',1)[1]
@@ -142,7 +142,7 @@ def package(path):
     ctl, files = untar(controls[0]), untar(bodies[0])
     fields = dict(line.split(': ', 1) for line in ctl['control'].decode().splitlines() if ': ' in line)
     require(fields.get('Package') == PKG and fields.get('Architecture') == 'iphoneos-arm64e', 'Wrong identity or package architecture')
-    require(fields.get('Version') == '0.1.4', 'Wrong trial package version')
+    require(fields.get('Version') == '0.1.5', 'Wrong trial package version')
     require('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in fields.get('Depends', ''), 'Missing exact Hello dependency')
     require(set(ctl) == {'control'}, 'Unexpected maintainer scripts/control files')
     base = 'Library/MobileSubstrate/DynamicLibraries/' + NAME

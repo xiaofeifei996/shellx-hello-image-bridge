@@ -1,6 +1,6 @@
 Package: com.axs.shellxhellolauncher
 Name: SHELLX Hello 截图入口（测试版）
-Version: 0.1.4
+Version: 0.1.5
 Architecture: iphoneos-arm64e
 Description: Independent SHELLX menu entry requesting Hello's native screenshot UI. Experimental; no UI success guarantee.
 Maintainer: xiaofeifei996
