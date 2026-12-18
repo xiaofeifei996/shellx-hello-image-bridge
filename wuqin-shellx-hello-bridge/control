@@ -2,7 +2,7 @@ Package: com.wuqin.shellxhellobridge
 Name: SHELLX × Hello 融合菜单
 Version: 1.0.0-1
 Architecture: iphoneos-arm64e
-Description: 把 SHELLX 的 Hello 图片菜单和 Hello 原生截图入口合成一个插件。图片仍由 Hello 自己处理；点「Hello 截图入口」会请求 Hello 打开自己的截图界面。
+Description: 把 Hello 键盘侠的图片动作扩展到 SHELLX：在 SHELLX 截图菜单里可直接使用 Hello 的四项图片处理动作，并额外提供「Hello 截图入口」。图片仍由 Hello 自己处理。
 Maintainer: wuqin
 Author: wuqin
 Section: Tweaks
