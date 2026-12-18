@@ -21,7 +21,7 @@ static BOOL wuqin_shellxhellobridge_routeURL(id value) {
     if (!text) return NO;
     NSData *encoded = [text dataUsingEncoding:NSUTF8StringEncoding
                            allowLossyConversion:NO];
-    if (!encoded || encoded.length != text.lengthOfBytesUsingEncoding:NSUTF8StringEncoding ||
+    if (!encoded || encoded.length != [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding] ||
         !wuqin_shellxhellobridge_matchesURLString(encoded.bytes, encoded.length)) return NO;
     // The shared launcher owns main-queue delivery and the pending guard.
     // Handling this URL means request accepted, never that Hello UI appeared.
