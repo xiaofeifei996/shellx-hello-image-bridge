@@ -32,7 +32,10 @@ def source():
     require('com.axs.shellxhellolauncher.open' in text, 'Legacy launcher ID must remain for deduplication')
     filt = plistlib.loads((ROOT / (NAME + '.plist')).read_bytes())
     require(filt == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Unexpected injection scope')
-    workflow = (ROOT / '.github/workflows/build.yml').read_text()
+    workflow_path = ROOT.parent / '.github/workflows/wuqin-merged.yml'
+    if not workflow_path.exists():
+        workflow_path = ROOT / '.github/workflows/build.yml'
+    workflow = workflow_path.read_text()
     require('sh build.sh roothide' in workflow, 'Missing RootHide build')
     control = (ROOT / 'control').read_text()
     require('Package: ' + PKG in control, 'Wrong package ID')
