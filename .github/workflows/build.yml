@@ -1,13 +1,11 @@
-name: Build RootHide image bridge
+name: Build RootHide Hello launcher
 on:
   push:
-    branches: [main]
-    paths-ignore: ['**.md']
-  workflow_dispatch:
+    branches: [launcher-0.1.1]
 permissions:
   contents: read
 concurrency:
-  group: roothide-${{ github.ref }}
+  group: launcher-${{ github.ref }}
   cancel-in-progress: false
 env:
   THEOS: ${{ github.workspace }}/theos-roothide
@@ -30,7 +28,7 @@ jobs:
           ref: 09a05c56b0d47aa2f1b2a9b56273fbaf6d9353c2
           path: theos-roothide
           submodules: recursive
-      - name: Install pinned SDK and prebuilt ldid
+      - name: Install SDK and prebuilt macOS ldid
         shell: bash
         run: |
           set -euo pipefail
@@ -44,31 +42,32 @@ jobs:
           chmod +x "$RUNNER_TEMP/shellx-bin/ldid"
           echo "$RUNNER_TEMP/shellx-bin" >> "$GITHUB_PATH"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
-      - name: Build and audit RootHide package
+      - name: Build and audit genuine dual architecture package
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="5.2.0-${GITHUB_RUN_NUMBER}"
-          export VERSION
-          python3 -c 'import os,pathlib,re;p=pathlib.Path("control");p.write_text(re.sub(r"(?m)^Version: .*", "Version: "+os.environ["VERSION"],p.read_text()))'
           mkdir -p evidence
           xcodebuild -version > evidence/build-environment.txt
+          xcrun clang --version >> evidence/build-environment.txt
+          git rev-parse HEAD >> evidence/build-environment.txt
           git -C "$THEOS" rev-parse HEAD >> evidence/build-environment.txt
           git -C "$THEOS" submodule status --recursive >> evidence/build-environment.txt
           git -C "$RUNNER_TEMP/shellx-sdks" rev-parse HEAD >> evidence/build-environment.txt
-          sh build.sh roothide 2>&1 | tee evidence/build.log
-          python3 scripts/verify.py --packages packages --output evidence/package-verification.json
+          sh build.sh 2>&1 | tee evidence/build.log
+          python3 scripts/verify.py --packages packages --slices dual --output evidence/package-verification.json
           shasum -a 256 packages/*.deb | tee evidence/SHA256SUMS
           for f in .theos/_/Library/MobileSubstrate/DynamicLibraries/*.dylib; do
             xcrun lipo -info "$f"
-            xcrun otool -L "$f"
+            xcrun otool -arch all -hv "$f"
+            xcrun otool -arch all -L "$f"
           done > evidence/macho-loads.txt
-          printf 'EXPERIMENTAL: compiled and statically audited; not device-tested.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf 'EXPERIMENTAL 0.1.1: dual-architecture compiled and code-page audited; NOT device or UI tested.\n' >> "$GITHUB_STEP_SUMMARY"
           cat evidence/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
       - name: Upload package and evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shellx-hello-image-bridge-roothide
+          name: shellx-hello-launcher-0.1.1-roothide
           path: |
             packages/*.deb
             evidence/

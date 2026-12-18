@@ -10,25 +10,30 @@ import struct
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = 'AxsShellXHelloBridge'
-PKG = 'com.axs.shellxhellobridge'
+NAME = 'AxsShellXHelloLauncher'
+PKG = 'com.axs.shellxhellolauncher'
 
 def require(ok, message):
     if not ok:
         raise ValueError(message)
 
 def source():
-    text = (ROOT / 'Sources' / (NAME + 'Registration.m')).read_text()
-    require('for (int action = 1; action <= 4; action++)' in text, 'Action slots must remain 1..4')
-    require('NSClassFromString(@"SHELLXPluginManager")' in text, 'Missing native manager')
-    require('NSClassFromString(@"TBPJTG")' in text, 'Missing native Hello class')
-    require('[plugin shouldRegister]' in text, 'Native registration decision must be respected')
-    require('[after containsObject:identifier]' in text, 'Registration must be confirmed')
-    require('dispatch_get_main_queue()' in text, 'Registration must use main queue')
-    require('processImage:' in text and '[plugin processImage:' not in text, 'Bridge must not submit images itself')
-    filt = plistlib.loads((ROOT / (NAME + '.plist')).read_bytes())
-    require(filt == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Unexpected injection scope')
-    require('sh build.sh roothide' in (ROOT / '.github/workflows/build.yml').read_text(), 'Missing independent RootHide build')
+    text = (ROOT / 'Sources' / (NAME + '.m')).read_text()
+    require(text.count('notify_post(') == 1, 'Must have one send site only')
+    require('notify_post("cn.zqbb.hello.keyboard.ai.screenshot.notif")' in text, 'Wrong native request')
+    require('- (BOOL)removeSnapAfterProcessing { return YES; }' in text, 'Must use native teardown')
+    require('- (void)bottomPluginActionTapped { axs_shellxhellolauncher_request(); }' in text, 'Wrong action entry')
+    require('- (void)processImage:' not in text and '- (void)internal_doActionBarAction:' not in text, 'Wrong dispatcher priority')
+    require('method_setImplementation' not in text and 'MSHook' not in text and 'dlopen' not in text, 'No runtime hooks/load forcing')
+    require('AxsShellXHelloLauncherPending || now - AxsShellXHelloLauncherLastTap < 1.0' in text, 'Missing debounce')
+    require('0.35 * NSEC_PER_SEC' in text, 'Missing handoff delay')
+    initializer = text.split('__attribute__((constructor))',1)[1]
+    require('request(' not in initializer and 'notify_post' not in initializer, 'No startup sends')
+    require('[manager registerPlugin:plugin]' in text and 'contains([manager plugins])' in text, 'Must confirm registration')
+    require('@protocol Snapper3Plugin' not in text, 'Do not override third-party protocol')
+    require(plistlib.loads((ROOT / (NAME+'.plist')).read_bytes()) == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Wrong injection scope')
+    require('THEOS_PACKAGE_SCHEME = roothide' in (ROOT/'Makefile').read_text(), 'Wrong package scheme')
+    require(not (ROOT/'layout/DEBIAN/postinst').exists(), 'Must not auto reload')
     print('PASS source structure (not compilation or device validation)')
 
 def ar_members(data):
@@ -71,7 +76,7 @@ def signature(data, offset, size):
         cd = cd[:cdlen]
         require(exp < 32 and limit <= offset and len(cd) == cdlen, 'Invalid CodeDirectory bounds')
         algorithm = {1: 'sha1', 2: 'sha256', 3: 'sha256', 4: 'sha384'}.get(htype)
-        require(algorithm is not None, 'Unsupported code hash type')
+        require(algorithm == 'sha256' and (flags & 2) != 0, 'Expected SHA-256 ad-hoc signature')
         pagesize = (1 << exp) if exp else limit
         require(pagesize > 0 and slots == (limit + pagesize - 1) // pagesize, 'Invalid code slot count')
         for page in range(slots):
@@ -120,7 +125,8 @@ def macho(data):
         require(not any('/var/jb/' in x for x in loads), 'Rootless load path in RootHide package')
         require(sig is not None, 'Unsigned dylib')
         output.append({'cpu_subtype': sub, 'install_name': ident, 'loads': loads, 'signatures': signature(thin, *sig)})
-    require({x['cpu_subtype'] & 0xffffff for x in output} == {0, 2}, 'Expected both arm64 and arm64e slices')
+    expected = globals().get('EXPECTED_CPU_SUBTYPES', {0, 2})
+    require(len(output) == len(expected) and {x['cpu_subtype'] & 0xffffff for x in output} == expected, 'Unexpected Mach-O slices')
     return output
 
 def package(path):
@@ -133,6 +139,7 @@ def package(path):
     fields = dict(line.split(': ', 1) for line in ctl['control'].decode().splitlines() if ': ' in line)
     require(fields.get('Package') == PKG and fields.get('Architecture') == 'iphoneos-arm64e', 'Wrong identity or package architecture')
     require('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in fields.get('Depends', ''), 'Missing exact Hello dependency')
+    require(set(ctl) == {'control'}, 'Unexpected maintainer scripts/control files')
     base = 'Library/MobileSubstrate/DynamicLibraries/' + NAME
     require(set(files) == {base + '.dylib', base + '.plist'}, 'Unexpected payload files or layout')
     require(plistlib.loads(files[base + '.plist']) == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Wrong package injection filter')
@@ -143,7 +150,9 @@ if __name__ == '__main__':
     parser.add_argument('--source-only', action='store_true')
     parser.add_argument('--packages', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--slices', choices=['arm64', 'dual'], default='dual')
     args = parser.parse_args()
+    EXPECTED_CPU_SUBTYPES = {0} if args.slices == 'arm64' else {0, 2}
     source()
     if not args.source_only:
         require(args.packages is not None, 'Specify --source-only or --packages')
