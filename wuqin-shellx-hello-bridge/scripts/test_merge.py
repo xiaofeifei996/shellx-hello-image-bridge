@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Regression checks for combined image-action and screenshot-menu contracts.
+These inspect source structure; they do not execute iOS/Objective-C behavior.
+"""
+from pathlib import Path
+import plistlib
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = (ROOT / 'Sources/WuqinShellXHelloBridge.m').read_text()
+CONTROL = (ROOT / 'control').read_text()
+MAKE = (ROOT / 'Makefile').read_text()
+README = (ROOT / 'README.md').read_text()
+passed = 0
+
+def check(condition, label):
+    global passed
+    if not condition:
+        raise AssertionError(label)
+    passed += 1
+
+# Four native image actions remain in Hello/SHELLX's existing contract.
+check('for (int action = 1; action <= 4; action++)' in SRC, 'native action slots 1..4')
+check('NSClassFromString(@"TBPJTG")' in SRC, 'Hello native action class')
+check('NSClassFromString(@"SHELLXPluginManager")' in SRC, 'SHELLX manager')
+check('[plugin shouldRegister]' in SRC, 'respect Hello shouldRegister')
+check('[manager registerPlugin:plugin]' in SRC, 'register native Hello actions')
+check('processImage:' in SRC and '[plugin processImage:' not in SRC, 'do not process image in bridge')
+check('mySnapperAction_]' in SRC and 'for (int action = 1; action <= 4; action++)' in SRC, 'set native action index')
+check('existing containsObject:identifier' in SRC, 'deduplicate registered actions')
+check('WuqinShellXHelloBridgeRetainedActions addObject:plugin' in SRC, 'retain registered native plugins')
+
+# Screenshot menu remains a separate no-argument native menu plugin.
+launcher = SRC.split('@implementation WuqinShellXHelloBridgeLauncherPlugin', 1)[1].split('@end', 1)[0]
+check('bottomPluginActionTapped' in launcher, 'launcher tap entry')
+check('isBottomPlugin' in launcher, 'bottom menu location')
+check('Hello 截图入口' in launcher, 'visible menu label')
+check('processImage:' not in launcher, 'launcher has no image handler')
+check('internal_doActionBarAction:' not in launcher, 'launcher does not impersonate image action')
+check('tweakIdentifier { return @"com.wuqin.shellxhellobridge"; }' in launcher, 'wuqin tweak identifier')
+check('pluginIdentifier { return @"com.axs.shellxhellolauncher.open"; }' in launcher, 'legacy logical ID deduplication')
+check('cn.zqbb.hello.keyboard.ai.screenshot.notif' in SRC, 'Hello screenshot notification')
+check(SRC.count('notify_post(') == 1, 'exactly one notification post site')
+check('WuqinShellXHelloBridgeLauncherPending ||' in SRC, 'pending guard')
+check('dispatch_after(' in SRC and '(int64_t)(0.0 * NSEC_PER_SEC)' in SRC, '0ms async handoff')
+check('not a UI result' in SRC, 'notification success is not UI success')
+check('const NSTimeInterval delays[] = {0, 2, 5, 12, 30};' in SRC, 'finite startup retries')
+check(SRC.count('__attribute__((constructor))') == 1, 'one dylib constructor')
+
+# One package, one dylib, one SpringBoard injection target, no skill-derived naming.
+check('Package: com.wuqin.shellxhellobridge' in CONTROL, 'wuqin Debian package identity')
+check('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in CONTROL, 'pinned Hello dependency')
+check('com.iosdump.shellx (= 11.3)' in CONTROL, 'pinned SHELLX dependency')
+check('Conflicts: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'replace separate prior packages')
+check('Replaces: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'package migration metadata')
+check(MAKE.count('_FILES =') == 1 and 'Sources/WuqinShellXHelloBridge.m' in MAKE, 'single compiled implementation')
+check('ARCHS = arm64 arm64e' in (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text(), 'dual architecture')
+filter_plist = plistlib.loads((ROOT / 'WuqinShellXHelloBridge.plist').read_bytes())
+check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'SpringBoard-only filter')
+check('com.wuqin.shellxhellobridge' in README, 'documentation uses wuqin package')
+check('com.axs.shellxhellolauncher.open' in README, 'document the legacy runtime ID')
+print(f'PASS merged-source regression: {passed} assertions (static only; not Objective-C compile/device test)')

@@ -1,0 +1,11 @@
+Package: com.wuqin.shellxhellobridge
+Name: wuqin SHELLX × Hello 图片桥接整合版
+Version: 1.0.0-1
+Architecture: iphoneos-arm64e
+Description: One RootHide tweak combining Hello's native image actions and screenshot UI launcher.
+Maintainer: wuqin
+Author: wuqin
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 16.0), com.iosdump.shellx (= 11.3), cn.zqbb.hello.keyboard.ai (= 6.8.0-8)
+Conflicts: com.axs.shellxhellobridge, com.axs.shellxhellolauncher, com.xiaofeifei.shellxhellobridge
+Replaces: com.axs.shellxhellobridge, com.axs.shellxhellolauncher
