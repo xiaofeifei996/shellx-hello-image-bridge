@@ -1,9 +1,10 @@
-Package: com.axs.shellxhellobridge
-Name: SHELLX × Hello 图片桥
-Version: 5.2.0
-Architecture: iphoneos-arm
-Description: Register Hello image actions in SHELLX without Snapper3.
-Maintainer: Axs
-Author: Axs
-Section: Axs-Tweaks
-Depends: mobilesubstrate, firmware (>= 15.0), com.iosdump.shellx (>= 11.3), cn.zqbb.hello.keyboard.ai (= 6.8.0-8)
+Package: com.axs.shellxhellolauncher
+Name: SHELLX Hello 截图入口（测试版）
+Version: 0.1.4
+Architecture: iphoneos-arm64e
+Description: Independent SHELLX menu entry requesting Hello's native screenshot UI. Experimental; no UI success guarantee.
+Maintainer: xiaofeifei996
+Author: xiaofeifei996
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 16.0), com.iosdump.shellx (= 11.3), cn.zqbb.hello.keyboard.ai (= 6.8.0-8)
+Conflicts: com.xiaofeifei.shellxhellobridge
