@@ -49,20 +49,25 @@ check('not a UI result' in SRC, 'notification success is not UI success')
 check('const NSTimeInterval delays[] = {0, 2, 5, 12, 30};' in SRC, 'finite startup retries')
 check(SRC.count('__attribute__((constructor))') == 1, 'one dylib constructor')
 
-# One package, one dylib, one SpringBoard injection target, no skill-derived naming.
+# One package, one dylib, bounded SpringBoard + Settings injection, no skill-derived naming.
 check('Package: com.wuqin.shellxhellobridge' in CONTROL, 'wuqin Debian package identity')
 check('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in CONTROL, 'pinned Hello dependency')
 check('com.iosdump.shellx (= 11.3)' in CONTROL, 'pinned SHELLX dependency')
 check('Conflicts: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'replace separate prior packages')
 check('Replaces: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'package migration metadata')
-check(MAKE.count('_FILES =') == 1 and 'Sources/WuqinShellXHelloBridge.m Sources/WuqinShellXHelloBridgeURLRouting.m' in MAKE, 'one tweak with two implementation modules')
+check(MAKE.count('_FILES =') == 1 and all(name in MAKE for name in (
+    'Sources/WuqinShellXHelloBridge.m',
+    'Sources/WuqinShellXHelloBridgeURLRouting.m',
+    'Sources/WuqinShellXHelloBridgeSettingsCommands.m')),
+    'one tweak compiles all three modules')
 check('ARCHS = arm64 arm64e' in (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text(), 'dual architecture')
 filter_plist = plistlib.loads((ROOT / 'WuqinShellXHelloBridge.plist').read_bytes())
-check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'SpringBoard-only filter')
+check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard', 'com.apple.Preferences']}}, 'bounded SpringBoard and Preferences filter')
 check('com.wuqin.shellxhellobridge' in README, 'documentation uses wuqin package')
 check('com.axs.shellxhellolauncher.open' in README, 'document the legacy runtime ID')
 # The URL adapter must share, not clone, the existing screenshot requester.
 check('wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);' in SRC, 'URL and menu share requester')
+check('wuqin_shellxhellobridge_installSettingsCommand();\n    if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@\"com.apple.springboard\"]) return;\n    // Independent of menu discovery' in SRC, 'Preferences does not install screenshot routes/plugins')
 check('NSClassFromString(@"SpringBoard")' in ROUTER, 'hook SpringBoard only')
 check('applicationOpenURL:publicURLsOnly:' in ROUTER and 'applicationOpenURL:' in ROUTER, 'legacy native URL dispatch entry points')
 check('method_copyArgumentType' in ROUTER and 'method_copyReturnType' in ROUTER and 'method_getNumberOfArguments' in ROUTER, 'runtime ABI guard')

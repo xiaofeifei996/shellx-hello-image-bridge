@@ -32,9 +32,35 @@ def source():
     require('com.axs.shellxhellolauncher.open' in text, 'Legacy launcher ID must remain for deduplication')
     router = (ROOT / 'Sources' / (NAME + 'URLRouting.m')).read_text()
     require('MSHookMessageEx' in router and 'method_copyReturnType' in router, 'URL hook must check ABI')
-    require('Sources/' + NAME + 'URLRouting.m' in (ROOT / 'Makefile').read_text(), 'Missing compiled URL adapter')
+    settings = (ROOT / 'Sources' / (NAME + 'SettingsCommands.m')).read_text()
+    require('showURLSchemes' in settings and 'SSAreaSettingsController' in settings,
+            'Missing native ScreenshotShellPrefs menu hook')
+    require('NSBundleDidLoadNotification' in settings,
+            'Delayed-loaded preference bundle must be observed')
+    require('prefs://root=shellx_hello' in settings and '点击直接复制对应URL指令。' in settings,
+            'Missing Hello URL action-sheet entry')
+    require('static void wuqin_shellxhellobridge_addAction' in settings and
+            'static void wuqin_shellxhellobridge_showURLSchemes' in settings,
+            'UIKit replacement methods must preserve void ABI')
+    require('wuqin_shellxhellobridge_ownMethod(cls, selector)' in settings and
+            'wuqin_shellxhellobridge_ownMethod(alertClass, selector)' in settings,
+            'Only hook methods implemented on the target classes')
+    require('method_getNumberOfArguments(method) != 2' in settings and
+            'methodHasType(method, 1, ":")' in settings and
+            'methodHasType(method, 0, "@")' in settings,
+            'Check full Objective-C method ABI')
+    require('UIAlertActionStyleCancel' in settings and 'OriginalAddAction(alert, command, helloAction)' in settings,
+            'Hello action must be inserted before the native cancel action')
+    registration = text.split('static void wuqin_shellxhellobridge_registerAll(void)', 1)[1]
+    require(registration.index('wuqin_shellxhellobridge_installSettingsCommand();') <
+            registration.index('isEqualToString:@"com.apple.springboard"') <
+            registration.index('wuqin_shellxhellobridge_installURLRouting('),
+            'Preferences must return before SpringBoard routing and plugin registration')
+    require('Sources/' + NAME + 'SettingsCommands.m' in (ROOT / 'Makefile').read_text(),
+            'Missing compiled Settings action-sheet adapter')
     filt = plistlib.loads((ROOT / (NAME + '.plist')).read_bytes())
-    require(filt == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Unexpected injection scope')
+    expected_bundles = ['com.apple.springboard', 'com.apple.Preferences']
+    require(filt == {'Filter': {'Bundles': expected_bundles}}, 'Unexpected injection scope')
     workflow_path = ROOT.parent / '.github/workflows/wuqin-merged.yml'
     if not workflow_path.exists():
         workflow_path = ROOT / '.github/workflows/build.yml'
@@ -150,7 +176,7 @@ def package(path):
     require('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in fields.get('Depends', ''), 'Missing exact Hello dependency')
     base = 'Library/MobileSubstrate/DynamicLibraries/' + NAME
     require(set(files) == {base + '.dylib', base + '.plist'}, 'Unexpected payload files or layout')
-    require(plistlib.loads(files[base + '.plist']) == {'Filter': {'Bundles': ['com.apple.springboard']}}, 'Wrong package injection filter')
+    require(plistlib.loads(files[base + '.plist']) == {'Filter': {'Bundles': ['com.apple.springboard', 'com.apple.Preferences']}}, 'Wrong package injection filter')
     return {'file': path.name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'control': fields, 'files': sorted(files), 'macho': macho(files[base + '.dylib']), 'device_tested': False, 'signature_scope': 'CodeDirectory code-page hashes only; not CMS or iOS trust validation'}
 
 if __name__ == '__main__':

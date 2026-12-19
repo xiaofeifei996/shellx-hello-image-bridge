@@ -215,9 +215,14 @@ static void wuqin_shellxhellobridge_registerLauncher(
 }
 
 extern void wuqin_shellxhellobridge_installURLRouting(void (*request)(void));
+extern void wuqin_shellxhellobridge_installSettingsCommand(void);
 
 static void wuqin_shellxhellobridge_registerAll(void) {
     NSCAssert([NSThread isMainThread], @"Registration must run on the main queue");
+    // Preferences only receives the command-list extension, never registration
+    // of image plugins, screenshot routing or notification requests.
+    wuqin_shellxhellobridge_installSettingsCommand();
+    if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
     // Independent of menu discovery; unsupported URL signatures are left alone.
     wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);
     Class managerClass = NSClassFromString(@"SHELLXPluginManager");

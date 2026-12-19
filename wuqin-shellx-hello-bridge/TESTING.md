@@ -4,7 +4,8 @@ This hand-written project intentionally avoids importing a tweak-development ski
 
 - Package ID: `com.wuqin.shellxhellobridge`
 - Tweak identifier: `com.wuqin.shellxhellobridge`
-- One dynamic library, one SpringBoard-only injection filter.
+- One dynamic library; injection filters only SpringBoard and `com.apple.Preferences`.
+- In Preferences, the adapter waits for the delayed ScreenshotShellPrefs bundle, then scopes its extension to the native `SSAreaSettingsController/showURLSchemes` call. It inserts the Hello row before SHELLX's cancel action and preserves the native copy-to-pasteboard behavior.
 - SHELLX 11.3 and Hello 6.8.0-8 are pinned in Debian dependencies.
 - Hello action plugins remain native objects registered in `SHELLXPluginManager`; images remain processed by Hello.
 - Launcher retains the prior logical ID `com.axs.shellxhellolauncher.open` to deduplicate against an older registration.
@@ -26,9 +27,15 @@ The workflow pins the RootHide Theos revision and SDK source checkout. CI builds
 ```sh
 python3 scripts/verify.py --source-only
 python3 scripts/test_merge.py
+python3 scripts/test_settings_command.py
+python3 scripts/test_url_match.py
 ```
 
-The source regression is static inspection, not Objective-C compilation or runtime/UI testing. Versions through 1.0.0-5 were packaged previously; the new URL entry requires separate validation.
+The source regression is static inspection, not Objective-C compilation or runtime/UI testing. Version 1.0.0-7 was the last delivered build before this revision. The Settings-list extension targets 1.0.0-8; a completed CI run and its artifact provide the build result, never this source statement. Neither source checks nor host fixtures establish Settings injection or device UI behavior.
+
+## Settings host regression scope
+
+`python3 scripts/test_settings_runtime.py` requires macOS. It compiles the unchanged production Settings adapter against Foundation and a small mock UIKit/Substrate implementation, then exercises nine isolated process modes: native-list ordering/copy confirmation, duplicate registration/entry refusal, unrelated menus and exception-scope restoration, non-Preferences host refusal, delayed class and method loading, and incompatible method ABI refusal. Failed fixture assertions return nonzero. This is a Foundation/Objective-C host test, not a real UIKit, Substrate-injector or device UI test. CI saves its output in `evidence/host-settings-runtime.txt`.
 
 ## URL regression scope
 
