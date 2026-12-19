@@ -216,6 +216,7 @@ static void wuqin_shellxhellobridge_registerLauncher(
 
 extern void wuqin_shellxhellobridge_installURLRouting(void (*request)(void));
 extern void wuqin_shellxhellobridge_installSettingsCommand(void);
+extern void wuqin_shellxhellobridge_installPluginNameRefresh(void);
 
 static void wuqin_shellxhellobridge_registerAll(void) {
     NSCAssert([NSThread isMainThread], @"Registration must run on the main queue");
@@ -223,6 +224,8 @@ static void wuqin_shellxhellobridge_registerAll(void) {
     // of image plugins, screenshot routing or notification requests.
     wuqin_shellxhellobridge_installSettingsCommand();
     if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
+    // Refresh the plugin-name snapshot before SHELLX rebuilds its menu.
+    wuqin_shellxhellobridge_installPluginNameRefresh();
     // Independent of menu discovery; unsupported URL signatures are left alone.
     wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);
     Class managerClass = NSClassFromString(@"SHELLXPluginManager");

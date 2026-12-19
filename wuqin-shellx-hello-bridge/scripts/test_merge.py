@@ -8,6 +8,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = (ROOT / 'Sources/WuqinShellXHelloBridge.m').read_text()
+MENU_REFRESH = (ROOT / 'Sources/WuqinShellXHelloBridgeMenuRefresh.m').read_text()
 CONTROL = (ROOT / 'control').read_text()
 MAKE = (ROOT / 'Makefile').read_text()
 README = (ROOT / 'README.md').read_text()
@@ -58,8 +59,9 @@ check('Replaces: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellol
 check(MAKE.count('_FILES =') == 1 and all(name in MAKE for name in (
     'Sources/WuqinShellXHelloBridge.m',
     'Sources/WuqinShellXHelloBridgeURLRouting.m',
-    'Sources/WuqinShellXHelloBridgeSettingsCommands.m')),
-    'one tweak compiles all three modules')
+    'Sources/WuqinShellXHelloBridgeSettingsCommands.m',
+    'Sources/WuqinShellXHelloBridgeMenuRefresh.m')),
+    'one tweak compiles all four modules')
 check('ARCHS = arm64 arm64e' in (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text(), 'dual architecture')
 filter_plist = plistlib.loads((ROOT / 'WuqinShellXHelloBridge.plist').read_bytes())
 check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard', 'com.apple.Preferences']}}, 'bounded SpringBoard and Preferences filter')
@@ -67,7 +69,24 @@ check('com.wuqin.shellxhellobridge' in README, 'documentation uses wuqin package
 check('com.axs.shellxhellolauncher.open' in README, 'document the legacy runtime ID')
 # The URL adapter must share, not clone, the existing screenshot requester.
 check('wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);' in SRC, 'URL and menu share requester')
-check('wuqin_shellxhellobridge_installSettingsCommand();\n    if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@\"com.apple.springboard\"]) return;\n    // Independent of menu discovery' in SRC, 'Preferences does not install screenshot routes/plugins')
+check('wuqin_shellxhellobridge_installSettingsCommand();' in SRC and
+      SRC.index('wuqin_shellxhellobridge_installSettingsCommand();') <
+      SRC.index('if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;'),
+      'Preferences installs settings extension before host guard')
+# Name refresh is scoped to SHELLX menu reconstruction in SpringBoard.
+check('wuqin_shellxhellobridge_installPluginNameRefresh();' in SRC, 'install SpringBoard menu-name refresh')
+check('SSAreaCaptureWindow' in MENU_REFRESH and 'reloadPluginsUI' in MENU_REFRESH,
+      'hook native SHELLX plugin-menu rebuild')
+check('syncPluginsToSettings' in MENU_REFRESH, 'refresh SHELLX cached plugin metadata')
+check(MENU_REFRESH.index('wuqin_menurefresh_syncPluginMetadata();') <
+      MENU_REFRESH.index('WuqinOriginalReloadPluginsUI(self, command)'),
+      'sync metadata before native menu rebuild')
+check('WuqinOriginalReloadPluginsUI(self, command)' in MENU_REFRESH,
+      'always preserve original menu rebuild')
+check('NSBundleDidLoadNotification' in MENU_REFRESH,
+      'retry hook after delayed SHELLX class load')
+check('MSHookMessageEx' in MENU_REFRESH, 'hook native reload method with Substrate')
+check('notify_post(' not in MENU_REFRESH, 'menu refresh does not send screenshot notification')
 check('NSClassFromString(@"SpringBoard")' in ROUTER, 'hook SpringBoard only')
 check('applicationOpenURL:publicURLsOnly:' in ROUTER and 'applicationOpenURL:' in ROUTER, 'legacy native URL dispatch entry points')
 check('method_copyArgumentType' in ROUTER and 'method_copyReturnType' in ROUTER and 'method_getNumberOfArguments' in ROUTER, 'runtime ABI guard')

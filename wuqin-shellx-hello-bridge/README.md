@@ -6,6 +6,10 @@
 2. 增加「Hello 截图」底部菜单项；按下后沿用已测试分支的 0ms 主队列异步交接，向 Darwin 通知 `cn.zqbb.hello.keyboard.ai.screenshot.notif` 发送一次请求。它不保证 Hello UI 一定打开。
 3. 在 SHELLX「截图设置 → 调用指令」原生 action sheet 末尾、取消项之前添加 `Hello 截图：prefs://root=shellx_hello`；点击后按 SHELLX 原生语义复制 URL，不直接打开。
 
+## 动作名称刷新（实验性，待真机验证）
+
+SHELLX 11.3 的 `SHELLXPluginManager syncPluginsToSettings` 会读取插件对象的 `name` 等字段并写入设置元数据；`SSAreaCaptureWindow reloadPluginsUI` 重建菜单。插件在 SpringBoard 中 hook 后者，在调用原实现前再次同步元数据，随后完整调用原始 UI 重建逻辑。目标是 Hello 动作改名后返回 SHELLX 时不再依赖注销刷新；截至本源码版本尚未真机验证，不承诺已修复。
+
 包标识：`com.wuqin.shellxhellobridge`。升级目标是旧图片桥 `com.axs.shellxhellobridge`；控制元数据声明替换旧图片桥及分离启动器 `com.axs.shellxhellolauncher`。安装此合并包时，包管理器可能卸载上述旧包；本轮没有连接或操作手机。
 
 ## URL 调用指令（待真机验收）

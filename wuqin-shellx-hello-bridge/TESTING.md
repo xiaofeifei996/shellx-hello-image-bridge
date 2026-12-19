@@ -10,6 +10,7 @@ This hand-written project intentionally avoids importing a tweak-development ski
 - Hello action plugins remain native objects registered in `SHELLXPluginManager`; images remain processed by Hello.
 - Launcher retains the prior logical ID `com.axs.shellxhellolauncher.open` to deduplicate against an older registration.
 - Launcher sends one Darwin notification after an asynchronous 0ms main-queue handoff; notification delivery is not proof the UI appeared.
+- Experimental name-refresh hook: on SpringBoard, synchronizes SHELLX plugin metadata before the original `SSAreaCaptureWindow/reloadPluginsUI` rebuild; device behavior is not yet verified.
 - Debian metadata declares that installation replaces/conflicts with the two former packages. Package-manager behavior can remove the existing Axs packages. Installing this unified package is a separate user/device action and has not been performed.
 
 ## Build
