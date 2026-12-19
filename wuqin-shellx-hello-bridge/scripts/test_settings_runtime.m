@@ -340,10 +340,11 @@ static void WuqinTestClick(UIAlertController *sheet, id presenter) {
                "added Hello action uses the default style");
     UIPasteboard *pasteboard = [UIPasteboard generalPasteboard];
     pasteboard.string = nil;
+    NSUInteger presentationsBefore = [presenter presentationCount];
     [hello trigger];
     WuqinCheck([pasteboard.string isEqualToString:@"prefs://root=shellx_hello"],
                "action writes only the exact deep link to pasteboard");
-    WuqinCheck([presenter presentationCount] == 1,
+    WuqinCheck([presenter presentationCount] == presentationsBefore + 1,
                "action presents confirmation from its original presenter");
     UIViewController *confirmation = [presenter presentedViewController];
     WuqinCheck([confirmation isKindOfClass:objc_getClass("UIAlertController")],
