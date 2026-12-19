@@ -41,8 +41,7 @@ static void wuqin_menurefresh_syncPluginMetadata(void) {
         Class managerClass = NSClassFromString(@"SHELLXPluginManager");
         SEL sharedSelector = @selector(sharedInstance);
         Method sharedMethod = managerClass ? class_getClassMethod(managerClass, sharedSelector) : NULL;
-        if (!wuqin_menurefresh_hasSignature(sharedMethod, "@", 2) ||
-            !wuqin_menurefresh_methodType(sharedMethod, 0, "#")) return;
+        if (!wuqin_menurefresh_hasSignature(sharedMethod, "@", 2)) return;
 
         id manager = ((id (*)(id, SEL))objc_msgSend)(managerClass, sharedSelector);
         SEL syncSelector = NSSelectorFromString(@"syncPluginsToSettings");

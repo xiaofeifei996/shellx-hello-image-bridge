@@ -78,6 +78,10 @@ check('wuqin_shellxhellobridge_installPluginNameRefresh();' in SRC, 'install Spr
 check('SSAreaCaptureWindow' in MENU_REFRESH and 'reloadPluginsUI' in MENU_REFRESH,
       'hook native SHELLX plugin-menu rebuild')
 check('syncPluginsToSettings' in MENU_REFRESH, 'refresh SHELLX cached plugin metadata')
+check('wuqin_menurefresh_hasSignature(sharedMethod, "@", 2)' in MENU_REFRESH,
+      'validate sharedInstance object-return ABI')
+check('wuqin_menurefresh_methodType(sharedMethod, 0, "#")' not in MENU_REFRESH,
+      'do not reject sharedInstance object argument encoding')
 check(MENU_REFRESH.index('wuqin_menurefresh_syncPluginMetadata();') <
       MENU_REFRESH.index('WuqinOriginalReloadPluginsUI(self, command)'),
       'sync metadata before native menu rebuild')
