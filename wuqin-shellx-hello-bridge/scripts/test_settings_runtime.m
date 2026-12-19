@@ -67,7 +67,7 @@ static NSString *WuqinFakeBundleIdentifier(id self, SEL command) {
 @property (nonatomic, copy, nullable) NSString *message;
 @property (nonatomic) UIAlertControllerStyle preferredStyle;
 @property (nonatomic, strong) NSMutableArray<UIAlertAction *> *mutableActions;
-@property (nonatomic, copy) NSArray<UIAlertAction *> *actions;
+@property (nonatomic, copy, readonly) NSArray<UIAlertAction *> *actions;
 - (instancetype)initWithTitle:(nullable NSString *)title
                       message:(nullable NSString *)message
                preferredStyle:(UIAlertControllerStyle)style;
@@ -179,10 +179,9 @@ static UIAlertAction *WuqinMakeAction(NSString *title, UIAlertActionStyle style)
     return [UIAlertAction actionWithTitle:title style:style handler:nil];
 }
 
-static void WuqinStartNativeSheet(id presenter, NSString *title, NSString *message,
-                                  UIAlertControllerStyle style, BOOL twelveRows,
-                                  BOOL preexistingHello, BOOL repeatedCancel,
-                                  UIAlertController **result) {
+static UIAlertController *WuqinStartNativeSheet(id presenter, NSString *title, NSString *message,
+                                                UIAlertControllerStyle style, BOOL twelveRows,
+                                                BOOL preexistingHello, BOOL repeatedCancel) {
     UIAlertController *sheet = WuqinMakeSheet(title, message, style);
     if (twelveRows) {
         WuqinNativeActions = [NSMutableArray array];
@@ -203,7 +202,7 @@ static void WuqinStartNativeSheet(id presenter, NSString *title, NSString *messa
     if (repeatedCancel) WuqinSendAddAction(sheet, cancel);
     (void)presenter;
     WuqinLastSheet = sheet;
-    if (result) *result = sheet;
+    return sheet;
 }
 
 static void WuqinNativeShow(id self, SEL command) {
@@ -223,9 +222,8 @@ static void WuqinNativeShow(id self, SEL command) {
             } @catch (__unused NSException *exception) {
                 // The outer public method continues after the nested failure.
             }
-            WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
-                                  UIAlertControllerStyleActionSheet, YES, NO, NO,
-                                  &WuqinOuterSheet);
+            WuqinOuterSheet = WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
+                                  UIAlertControllerStyleActionSheet, YES, NO, NO);
             return;
         }
         @throw [NSException exceptionWithName:@"FixtureNestedException"
@@ -236,33 +234,28 @@ static void WuqinNativeShow(id self, SEL command) {
         if (self == WuqinOuterPresenter) {
             ((void (*)(id, SEL))objc_msgSend)(WuqinInnerPresenter,
                                               NSSelectorFromString(@"showURLSchemes"));
-            WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
-                                  UIAlertControllerStyleActionSheet, YES, NO, NO,
-                                  &WuqinOuterSheet);
+            WuqinOuterSheet = WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
+                                  UIAlertControllerStyleActionSheet, YES, NO, NO);
         } else {
-            WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
-                                  UIAlertControllerStyleActionSheet, YES, NO, NO,
-                                  &WuqinInnerSheet);
+            WuqinInnerSheet = WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
+                                  UIAlertControllerStyleActionSheet, YES, NO, NO);
         }
         return;
     }
     if (WuqinCurrentScenario == WuqinScenarioVariants) {
-        WuqinStartNativeSheet(self, @"调用指令", @"别的说明。",
-                              UIAlertControllerStyleActionSheet, NO, NO, NO,
-                              &WuqinVariantSheets[0]);
-        WuqinStartNativeSheet(self, @"其他标题", @"点击直接复制对应URL指令。",
-                              UIAlertControllerStyleActionSheet, NO, NO, NO,
-                              &WuqinVariantSheets[1]);
-        WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
-                              UIAlertControllerStyleAlert, NO, NO, NO,
-                              &WuqinVariantSheets[2]);
+        WuqinVariantSheets[0] = WuqinStartNativeSheet(self, @"调用指令", @"别的说明。",
+                              UIAlertControllerStyleActionSheet, NO, NO, NO);
+        WuqinVariantSheets[1] = WuqinStartNativeSheet(self, @"其他标题", @"点击直接复制对应URL指令。",
+                              UIAlertControllerStyleActionSheet, NO, NO, NO);
+        WuqinVariantSheets[2] = WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
+                              UIAlertControllerStyleAlert, NO, NO, NO);
         return;
     }
     BOOL repeated = WuqinCurrentScenario == WuqinScenarioRepeatedCancel;
     BOOL preexisting = WuqinCurrentScenario == WuqinScenarioPreexistingHello;
     WuqinStartNativeSheet(self, @"调用指令", @"点击直接复制对应URL指令。",
                           UIAlertControllerStyleActionSheet, YES, preexisting,
-                          repeated, &WuqinLastSheet);
+                          repeated);
 }
 
 static int WuqinWrongShowReturn(id self, SEL command) {
