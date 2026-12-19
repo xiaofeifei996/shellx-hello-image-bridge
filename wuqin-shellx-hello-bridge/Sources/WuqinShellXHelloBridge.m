@@ -216,15 +216,16 @@ static void wuqin_shellxhellobridge_registerLauncher(
 
 extern void wuqin_shellxhellobridge_installURLRouting(void (*request)(void));
 extern void wuqin_shellxhellobridge_installSettingsCommand(void);
+extern void wuqin_shellxhellobridge_installSettingsNames(void);
 extern void wuqin_shellxhellobridge_installPluginNameRefresh(void);
 
 static void wuqin_shellxhellobridge_registerAll(void) {
     NSCAssert([NSThread isMainThread], @"Registration must run on the main queue");
-    // Preferences only receives the command-list extension, never registration
-    // of image plugins, screenshot routing or notification requests.
+    // Preferences installs the command entry and the read-only snapshot consumer.
     wuqin_shellxhellobridge_installSettingsCommand();
+    wuqin_shellxhellobridge_installSettingsNames();
     if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-    // Refresh the plugin-name snapshot before SHELLX rebuilds its menu.
+    // The SpringBoard menu rebuild is still the native snapshot producer.
     wuqin_shellxhellobridge_installPluginNameRefresh();
     // Independent of menu discovery; unsupported URL signatures are left alone.
     wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);

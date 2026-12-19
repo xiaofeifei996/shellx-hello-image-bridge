@@ -3,15 +3,23 @@
 #import <objc/message.h>
 #import <substrate.h>
 #include <limits.h>
+#include <float.h>
 #include <stdlib.h>
 #include <string.h>
+#include <notify.h>
+#import <dispatch/dispatch.h>
+#import "WuqinShellXHelloBridgeMetadata.h"
 
-// SHELLX 11.3 caches plugin metadata for its UI. Rebuild that snapshot just
-// before the area window reconstructs its plugin menu, so Hello's current
-// action names are visible when the user returns to SHELLX.
+// SpringBoard owns the native snapshot: refresh before the screenshot-menu
+// rebuild, or after our Preferences-only adapter requests a metadata refresh.
+// Neither entry opens a screenshot nor changes menu selections or aliases.
 static BOOL WuqinMenuRefreshHookInstalled;
 static id WuqinMenuRefreshBundleObserver;
 static void (*WuqinOriginalReloadPluginsUI)(id, SEL);
+static BOOL WuqinMetadataRequestRegistered;
+static BOOL WuqinMetadataRequestPending;
+static int WuqinMetadataRequestToken;
+static NSTimeInterval WuqinMetadataLastSync = -DBL_MAX;
 
 static BOOL wuqin_menurefresh_isSpringBoard(void) {
     return [[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"];
@@ -61,9 +69,30 @@ static void wuqin_menurefresh_reloadPluginsUI(id self, SEL command) {
         WuqinOriginalReloadPluginsUI(self, command);
 }
 
+static void wuqin_menurefresh_registerMetadataRequests(void) {
+    if (WuqinMetadataRequestRegistered || !wuqin_menurefresh_isSpringBoard()) return;
+    WuqinMetadataRequestRegistered =
+        notify_register_dispatch(WUQIN_SHELLX_METADATA_REQUEST, &WuqinMetadataRequestToken,
+                                 dispatch_get_main_queue(), ^(__unused int token) {
+        if (WuqinMetadataRequestPending) return;
+        WuqinMetadataRequestPending = YES;
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        NSTimeInterval delay = MAX(0.0, WuqinMetadataLastSync + 1.0 - now);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            WuqinMetadataRequestPending = NO;
+            // The request is a bounded wakeup only. Keep the existing class and ABI guards.
+            wuqin_menurefresh_syncPluginMetadata();
+            WuqinMetadataLastSync = NSProcessInfo.processInfo.systemUptime;
+            (void)notify_post(WUQIN_SHELLX_METADATA_COMPLETED);
+        });
+    }) == NOTIFY_STATUS_OK;
+}
+
 static BOOL wuqin_menurefresh_tryInstall(void) {
-    if (WuqinMenuRefreshHookInstalled || !wuqin_menurefresh_isSpringBoard())
-        return WuqinMenuRefreshHookInstalled;
+    if (!wuqin_menurefresh_isSpringBoard()) return NO;
+    wuqin_menurefresh_registerMetadataRequests();
+    if (WuqinMenuRefreshHookInstalled) return YES;
     Class cls = NSClassFromString(@"SSAreaCaptureWindow");
     SEL selector = NSSelectorFromString(@"reloadPluginsUI");
     Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
@@ -75,7 +104,8 @@ static BOOL wuqin_menurefresh_tryInstall(void) {
 }
 
 void wuqin_shellxhellobridge_installPluginNameRefresh(void) {
-    if (!wuqin_menurefresh_isSpringBoard() || WuqinMenuRefreshHookInstalled) return;
+    if (![NSThread isMainThread] || !wuqin_menurefresh_isSpringBoard()) return;
+    wuqin_menurefresh_registerMetadataRequests();
     if (wuqin_menurefresh_tryInstall()) return;
     if (!WuqinMenuRefreshBundleObserver) {
         WuqinMenuRefreshBundleObserver =

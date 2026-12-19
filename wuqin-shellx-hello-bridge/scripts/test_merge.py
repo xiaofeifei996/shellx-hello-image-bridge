@@ -9,6 +9,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 SRC = (ROOT / 'Sources/WuqinShellXHelloBridge.m').read_text()
 MENU_REFRESH = (ROOT / 'Sources/WuqinShellXHelloBridgeMenuRefresh.m').read_text()
+SETTINGS_NAMES = (ROOT / 'Sources/WuqinShellXHelloBridgeSettingsNames.m').read_text()
 CONTROL = (ROOT / 'control').read_text()
 MAKE = (ROOT / 'Makefile').read_text()
 README = (ROOT / 'README.md').read_text()
@@ -60,8 +61,9 @@ check(MAKE.count('_FILES =') == 1 and all(name in MAKE for name in (
     'Sources/WuqinShellXHelloBridge.m',
     'Sources/WuqinShellXHelloBridgeURLRouting.m',
     'Sources/WuqinShellXHelloBridgeSettingsCommands.m',
-    'Sources/WuqinShellXHelloBridgeMenuRefresh.m')),
-    'one tweak compiles all four modules')
+    'Sources/WuqinShellXHelloBridgeMenuRefresh.m',
+    'Sources/WuqinShellXHelloBridgeSettingsNames.m')),
+    'one tweak compiles all five modules')
 check('ARCHS = arm64 arm64e' in (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text(), 'dual architecture')
 filter_plist = plistlib.loads((ROOT / 'WuqinShellXHelloBridge.plist').read_bytes())
 check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard', 'com.apple.Preferences']}}, 'bounded SpringBoard and Preferences filter')
@@ -90,7 +92,46 @@ check('WuqinOriginalReloadPluginsUI(self, command)' in MENU_REFRESH,
 check('NSBundleDidLoadNotification' in MENU_REFRESH,
       'retry hook after delayed SHELLX class load')
 check('MSHookMessageEx' in MENU_REFRESH, 'hook native reload method with Substrate')
-check('notify_post(' not in MENU_REFRESH, 'menu refresh does not send screenshot notification')
+check('notify_post("cn.zqbb.hello.keyboard.ai.screenshot.notif")' not in MENU_REFRESH and
+      'notify_post(WUQIN_SHELLX_METADATA_COMPLETED)' in MENU_REFRESH,
+      'metadata request does not post a screenshot notification')
+
+# Preferences requests a bounded metadata-only sync and consumes the completion.
+check('WUQIN_SHELLX_METADATA_REQUEST' in SETTINGS_NAMES and
+      'WUQIN_SHELLX_METADATA_COMPLETED' in SETTINGS_NAMES and
+      'notify_register_dispatch' in SETTINGS_NAMES and 'notify_post(WUQIN_SHELLX_METADATA_REQUEST)' in SETTINGS_NAMES,
+      'request a bounded native-name snapshot refresh on page entry')
+check('syncPluginsToSettings' not in SETTINGS_NAMES and
+      'O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK' in SETTINGS_NAMES,
+      'Settings only reads native metadata and does not write the snapshot')
+check('WUQIN_SHELLX_METADATA_REQUEST' in MENU_REFRESH and
+      'WUQIN_SHELLX_METADATA_COMPLETED' in MENU_REFRESH and
+      'notify_register_dispatch' in MENU_REFRESH and
+      'notify_post(WUQIN_SHELLX_METADATA_COMPLETED)' in MENU_REFRESH,
+      'SpringBoard owns the bounded snapshot producer and completion wakeup')
+check('WuqinMetadataRequestPending' in MENU_REFRESH and 'WuqinMetadataLastSync + 1.0' in MENU_REFRESH,
+      'coalesce and rate-limit native snapshot requests')
+check('notify_post(' not in MENU_REFRESH.split('static void wuqin_menurefresh_reloadPluginsUI', 1)[1].split('static void wuqin_menurefresh_registerMetadataRequests', 1)[0],
+      'metadata request does not post a screenshot notification')
+list_appear, menu_appear = SETTINGS_NAMES.split('static void wuqin_shellxsettingsnames_listAppear', 1)[1].split(
+    'static void wuqin_shellxsettingsnames_menuAppear', 1)
+check(list_appear.index('WuqinShellXSettingsNamesListAppear(self, cmd, animated);') <
+      list_appear.index('NSSelectorFromString(@"reloadSpecifiers")'),
+      'original list lifecycle runs before native specifier reload')
+check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shellxsettingsnames_read(' not in SETTINGS_NAMES.split(
+      'static UITableViewCell *wuqin_shellxsettingsnames_cell', 1)[1].split('static BOOL', 1)[0],
+      'order page reads on entry, not per cell')
+check('identifier isEqualToString:@"cn.zqbb.snapper3.plugin.ai.action.2"' in SETTINGS_NAMES,
+      'menu-order overlay is restricted to the reported action 2')
+check(SETTINGS_NAMES.index('item[@"customName"] != nil') < SETTINGS_NAMES.index('cell.textLabel.text = name'),
+      'explicit aliases take precedence before native cell label assignment')
+check('snapshotConfirmsAction2Change' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
+      'only an observed action2 name change cancels delayed retries')
+check('if (!wuqin_shellxsettingsnames_read(&names)) return;' in SETTINGS_NAMES,
+      'invalid metadata completion preserves the bounded retry path')
+check('retry >= 2' in SETTINGS_NAMES and 'delays[] = {0.8, 1.6}' in SETTINGS_NAMES,
+      'metadata request retry is finite and bounded')
 check('NSClassFromString(@"SpringBoard")' in ROUTER, 'hook SpringBoard only')
 check('applicationOpenURL:publicURLsOnly:' in ROUTER and 'applicationOpenURL:' in ROUTER, 'legacy native URL dispatch entry points')
 check('method_copyArgumentType' in ROUTER and 'method_copyReturnType' in ROUTER and 'method_getNumberOfArguments' in ROUTER, 'runtime ABI guard')

@@ -10,7 +10,7 @@ This hand-written project intentionally avoids importing a tweak-development ski
 - Hello action plugins remain native objects registered in `SHELLXPluginManager`; images remain processed by Hello.
 - Launcher retains the prior logical ID `com.axs.shellxhellolauncher.open` to deduplicate against an older registration.
 - Launcher sends one Darwin notification after an asynchronous 0ms main-queue handoff; notification delivery is not proof the UI appeared.
-- Experimental name-refresh hook: on SpringBoard, synchronizes SHELLX plugin metadata before the original `SSAreaCaptureWindow/reloadPluginsUI` rebuild; device behavior is not yet verified.
+- Name refresh: Preferences requests a fixed, metadata-only Darwin wakeup on either target page. SpringBoard coalesces/rate-limits requests, invokes the ABI-checked native SHELLX sync on its main queue, then posts completion. Preferences rereads the snapshot on completion with a finite retry bound; it does not send the screenshot notification or write settings. List refresh uses native `reloadSpecifiers`; menu-order refresh overlays only the reported action 2 label when `customName` is absent. User aliases `取字` (action 3) and `翻译` (action 4) are deliberately never changed; row order and selection are preserved. Read/parse failure preserves the last valid menu labels.
 - Debian metadata declares that installation replaces/conflicts with the two former packages. Package-manager behavior can remove the existing Axs packages. Installing this unified package is a separate user/device action and has not been performed.
 
 ## Build
@@ -29,6 +29,7 @@ The workflow pins the RootHide Theos revision and SDK source checkout. CI builds
 python3 scripts/verify.py --source-only
 python3 scripts/test_merge.py
 python3 scripts/test_settings_command.py
+python3 scripts/test_names_runtime.py  # macOS Foundation host fixture
 python3 scripts/test_url_match.py
 ```
 
@@ -38,9 +39,13 @@ The source regression is static inspection, not Objective-C compilation or runti
 
 `python3 scripts/test_settings_runtime.py` requires macOS. It compiles the unchanged production Settings adapter against Foundation and a small mock UIKit/Substrate implementation, then exercises nine isolated process modes: native-list ordering/copy confirmation, duplicate registration/entry refusal, unrelated menus and exception-scope restoration, non-Preferences host refusal, delayed class and method loading, and incompatible method ABI refusal. Failed fixture assertions return nonzero. This is a Foundation/Objective-C host test, not a real UIKit, Substrate-injector or device UI test. CI saves its output in `evidence/host-settings-runtime.txt`.
 
+## Name refresh host regression scope
+
+`python3 scripts/test_names_runtime.py` requires macOS and compiles the actual SettingsNames and MenuRefresh production sources against Foundation with mock UIKit, Substrate, and Darwin notify. It uses a deterministic bounded scheduler and temporary snapshot files to cover name mapping, aliases, invalid-read last-good retention, Settings request/completion, SpringBoard main-thread/ABI/coalescing/rate-limit guards, and preservation of the original menu rebuild. It is a host fixture, not an iOS runtime or device UI test. CI saves output to `evidence/host-settings-names-runtime.txt`.
+
 ## URL regression scope
 
 `python3 scripts/test_url_match.py` compiles the production C matcher and runs exact-match, mutation and negative cases on the host.
 `python3 scripts/test_url_runtime.py` requires macOS: it compiles the actual production adapter with Foundation and a mock `MSHookMessageEx`. It exercises BOOL/void ABIs, invalid-signature refusal, once-only installation, missing-class retry, matching URL consumption and original argument/return forwarding. It does not exercise the actual Substrate injector or SpringBoard/Hello runtime.
 
-Manual device checks remain unperformed: open `prefs://root=shellx_hello` from the chosen caller once, observe Hello selection/toolbar, and check that native `shellx_freeze/full/area` still work. No notification, install, Frida, unlock, respring or reboot is part of the offline test suite. Do not automatically retry a missing UI.
+Manual device checks remain unperformed. For Settings names, change an action name in Hello and open each SHELLX plugin-list/menu-order page; verify the new default name, including after scrolling, while `取字`, `翻译`, selection and row order remain unchanged. If a page is already open, leave and reenter it; an open page is refreshed by the bounded request/completion flow, but this has not yet been exercised in real UIKit. Check that the screenshot menu remains independent. For URLs, open `prefs://root=shellx_hello` from the chosen caller once, observe Hello selection/toolbar, and check that native `shellx_freeze/full/area` still work. No notification, install, Frida, unlock, respring or reboot is part of offline tests. Do not automatically retry a missing UI.
