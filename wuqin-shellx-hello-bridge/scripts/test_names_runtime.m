@@ -33,19 +33,19 @@ static void Check(BOOL value, const char *label) {
     if (!value) { Failures++; fprintf(stderr, "FAIL %s\n", label); }
 }
 static void Event(NSString *value) { [Events addObject:value]; }
-static void Enqueue(dispatch_queue_t queue, double due, dispatch_block_t block) {
+static void WuqinNamesFixtureEnqueue(dispatch_queue_t queue, double due, dispatch_block_t block) {
     Check(queue == dispatch_get_main_queue(), "adapter schedules only on main queue");
     [Jobs addObject:@{@"due": @(due), @"block": [block copy]}];
 }
 static void FixtureAsync(dispatch_queue_t queue, dispatch_block_t block) {
-    Enqueue(queue, Clock, block);
+    WuqinNamesFixtureEnqueue(queue, Clock, block);
 }
 static dispatch_time_t FixtureTime(dispatch_time_t when, int64_t delta) {
     Check(when == DISPATCH_TIME_NOW, "relative scheduler uses DISPATCH_TIME_NOW");
     return (dispatch_time_t)((Clock * NSEC_PER_SEC) + delta + 1);
 }
 static void FixtureAfter(dispatch_time_t when, dispatch_queue_t queue, dispatch_block_t block) {
-    Enqueue(queue, ((double)when - 1) / NSEC_PER_SEC, block);
+    WuqinNamesFixtureEnqueue(queue, ((double)when - 1) / NSEC_PER_SEC, block);
 }
 // Scheduler time is advanced explicitly by Advance(); production uptime is only used
 // for the one-second SpringBoard throttle and is never polled by this fixture.
