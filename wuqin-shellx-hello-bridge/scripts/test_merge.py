@@ -121,8 +121,10 @@ check(list_appear.index('WuqinShellXSettingsNamesListAppear(self, cmd, animated)
 check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shellxsettingsnames_read(' not in SETTINGS_NAMES.split(
       'static UITableViewCell *wuqin_shellxsettingsnames_cell', 1)[1].split('static BOOL', 1)[0],
       'order page reads on entry, not per cell')
-check('identifier isEqualToString:@"cn.zqbb.snapper3.plugin.ai.action.2"' in SETTINGS_NAMES,
-      'menu-order overlay is restricted to the reported action 2')
+check('WuqinShellXSettingsNamesAction2' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_isHelloID' not in SETTINGS_NAMES and
+      'WuqinShellXSettingsNamesAction2Row' in SETTINGS_NAMES,
+      'lean snapshot parser and overlay target only action 2')
 check(SETTINGS_NAMES.index('item[@"customName"] != nil') < SETTINGS_NAMES.index('cell.textLabel.text = name'),
       'explicit aliases take precedence before native cell label assignment')
 check('snapshotConfirmsAction2Change' in SETTINGS_NAMES and

@@ -91,7 +91,6 @@ static void wuqin_menurefresh_registerMetadataRequests(void) {
 
 static BOOL wuqin_menurefresh_tryInstall(void) {
     if (!wuqin_menurefresh_isSpringBoard()) return NO;
-    wuqin_menurefresh_registerMetadataRequests();
     if (WuqinMenuRefreshHookInstalled) return YES;
     Class cls = NSClassFromString(@"SSAreaCaptureWindow");
     SEL selector = NSSelectorFromString(@"reloadPluginsUI");

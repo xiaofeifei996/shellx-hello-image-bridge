@@ -5,7 +5,6 @@
 #import <substrate.h>
 #import <dispatch/dispatch.h>
 #include <notify.h>
-#include <float.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -21,6 +20,8 @@
 // requests a metadata-only refresh from SpringBoard, then consumes completion.
 // It never opens a screenshot or changes menu selections and aliases.
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
+static NSString * const WuqinShellXSettingsNamesAction2 = @"cn.zqbb.snapper3.plugin.ai.action.2";
+static NSString * const WuqinShellXSettingsNamesAction2Row = @"plugin_cn.zqbb.snapper3.plugin.ai.action.2";
 static const NSUInteger WuqinShellXSettingsNamesMaxBytes = 512 * 1024;
 static id WuqinShellXSettingsNamesBundleObserver;
 static int WuqinShellXSettingsNamesCompletionToken;
@@ -41,15 +42,6 @@ static NSString *wuqin_shellxsettingsnames_path(void) {
 #else
     return WuqinShellXSettingsNamesSnapshot;
 #endif
-}
-
-static BOOL wuqin_shellxsettingsnames_isHelloID(id value) {
-    if (![value isKindOfClass:[NSString class]]) return NO;
-    NSString *prefix = @"cn.zqbb.snapper3.plugin.ai.action.";
-    NSString *identifier = value;
-    if (identifier.length != prefix.length + 1 || ![identifier hasPrefix:prefix]) return NO;
-    unichar action = [identifier characterAtIndex:prefix.length];
-    return action >= '1' && action <= '4';
 }
 
 // One bounded, read-only snapshot read per page visit; the cell factory does no IO.
@@ -73,23 +65,20 @@ static BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> 
     id rows = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
     if (![rows isKindOfClass:[NSArray class]]) return NO;
 
-    NSMutableDictionary<NSString *, NSString *> *names = [NSMutableDictionary dictionary];
-    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    NSString *name = nil;
+    BOOL seen = NO, duplicate = NO;
     for (id row in rows) {
         if (![row isKindOfClass:[NSDictionary class]]) continue;
-        NSString *identifier = row[@"identifier"];
-        if (!wuqin_shellxsettingsnames_isHelloID(identifier)) continue;
-        if ([seen containsObject:identifier]) {
-            // Even a duplicate with a malformed name makes this ID ambiguous.
-            [names removeObjectForKey:identifier];
-            continue;
-        }
-        [seen addObject:identifier];
-        NSString *name = row[@"name"];
-        if ([name isKindOfClass:[NSString class]] && name.length > 0 && name.length <= 256)
-            names[identifier] = name;
+        id identifier = row[@"identifier"];
+        if (![identifier isKindOfClass:[NSString class]] ||
+            ![(NSString *)identifier isEqualToString:WuqinShellXSettingsNamesAction2]) continue;
+        if (seen) { duplicate = YES; name = nil; continue; }
+        seen = YES;
+        id candidate = row[@"name"];
+        if ([candidate isKindOfClass:[NSString class]] && [candidate length] > 0 && [candidate length] <= 256)
+            name = candidate;
     }
-    *output = [names copy];
+    *output = seen && !duplicate && name ? @{WuqinShellXSettingsNamesAction2: name} : @{};
     return YES;
 }
 
@@ -103,13 +92,11 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
     id item = items[(NSUInteger)index];
     if (![item isKindOfClass:[NSDictionary class]] || item[@"customName"] != nil) return;
     NSString *rowID = item[@"id"];
-    if (![rowID isKindOfClass:[NSString class]] || ![rowID hasPrefix:@"plugin_"]) return;
-    NSString *identifier = [rowID substringFromIndex:@"plugin_".length];
-    if (!wuqin_shellxsettingsnames_isHelloID(identifier) ||
-        ![identifier isEqualToString:@"cn.zqbb.snapper3.plugin.ai.action.2"]) return;
-    NSString *name = names[identifier];
+    if (![rowID isKindOfClass:[NSString class]] ||
+        ![(NSString *)rowID isEqualToString:WuqinShellXSettingsNamesAction2Row]) return;
+    NSString *name = names[WuqinShellXSettingsNamesAction2];
     // If a previously overlaid name vanished, restore the visible cell's native default.
-    if (!name && previous[identifier]) name = item[@"name"];
+    if (!name && previous[WuqinShellXSettingsNamesAction2]) name = item[@"name"];
     if ([name isKindOfClass:[NSString class]] && ![cell.textLabel.text isEqualToString:name]) cell.textLabel.text = name;
 }
 
