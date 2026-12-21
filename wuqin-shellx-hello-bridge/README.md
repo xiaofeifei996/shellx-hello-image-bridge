@@ -50,3 +50,12 @@ prefs://root=shellx_hello
 ## 构建与验证
 
 GitHub Actions 使用固定 RootHide Theos、iPhoneOS 16.5 SDK，分别构建 arm64 / arm64e，并验证包结构与 CodeDirectory 页哈希。离线核验不等于 CMS / iOS 信任判断，也不代表真机加载、菜单或 UI 验收。
+
+## 统一名称规则（1.0.0-15 基线改造）
+
+四个 Hello 动作（1～4）走同一条规则，没有任何按动作区分：显示 Hello 当前名称，除非你在 SHELLX 里保存的自定义名比 Hello 的动作改名更晚。判定只读比较两个原生文件：
+
+- `com.iosdump.screenshotshell.plist`（你在 SHELLX 保存的 `customName`）
+- `cn.zqbb.HelloKbAI.plist`（Hello 的动作名称）
+
+SHELLX 那份晚于 Hello 1 秒以上就以 SHELLX 为准，否则以 Hello 为准；Hello 名称被删时回退到该动作原来的显示名。只做只读比对与 `titleLabel.text` 替换，不写偏好、不清别名、不改启用状态、图标、顺序与选择状态。

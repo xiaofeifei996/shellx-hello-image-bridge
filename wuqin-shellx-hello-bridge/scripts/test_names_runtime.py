@@ -14,7 +14,7 @@ INCLUDE = ROOT / "scripts/names-test-include"
 MODES = (
     "snapshot", "preferences", "springboard", "other", "off-main",
     "bad-list-abi", "bad-menu-abi", "bad-manager-shared-abi",
-    "bad-manager-sync-abi", "nil-manager", "throw-manager", "late-class",
+    "bad-manager-sync-abi", "nil-manager", "throw-manager", "late-class", "alias-newer",
 )
 
 if sys.platform != "darwin":

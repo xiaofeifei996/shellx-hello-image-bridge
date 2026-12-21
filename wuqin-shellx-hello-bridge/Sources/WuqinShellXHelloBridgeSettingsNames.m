@@ -20,8 +20,6 @@
 // requests a metadata-only refresh from SpringBoard, then consumes completion.
 // It never opens a screenshot or changes menu selections and aliases.
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
-static NSString * const WuqinShellXSettingsNamesAction2 = @"cn.zqbb.snapper3.plugin.ai.action.2";
-static NSString * const WuqinShellXSettingsNamesAction2Row = @"plugin_cn.zqbb.snapper3.plugin.ai.action.2";
 static const NSUInteger WuqinShellXSettingsNamesMaxBytes = 512 * 1024;
 static id WuqinShellXSettingsNamesBundleObserver;
 static int WuqinShellXSettingsNamesCompletionToken;
@@ -44,9 +42,35 @@ static NSString *wuqin_shellxsettingsnames_path(void) {
 #endif
 }
 
+// Native SHELLX settings and Hello settings keep their own modification times.
+static NSString *wuqin_shellxsettingsnames_native_path(NSString *absolute) {
+#if defined(THEOS_PACKAGE_SCHEME_ROOTHIDE)
+    return jbroot(absolute);
+#else
+    return absolute;
+#endif
+}
+
+static NSTimeInterval wuqin_shellxsettingsnames_modified(NSString *path) {
+    struct stat info;
+    if (!path || stat(path.fileSystemRepresentation, &info) != 0) return -1;
+    return (NSTimeInterval)info.st_mtimespec.tv_sec +
+        (NSTimeInterval)info.st_mtimespec.tv_nsec / 1000000000.0;
+}
+
+BOOL wuqin_shellx_alias_preferred(void) {
+    NSTimeInterval alias = wuqin_shellxsettingsnames_modified(
+        wuqin_shellxsettingsnames_native_path(@"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist"));
+    if (alias < 0) return NO;
+    NSTimeInterval hello = wuqin_shellxsettingsnames_modified(
+        wuqin_shellxsettingsnames_native_path(@"/var/mobile/Library/Preferences/cn.zqbb.HelloKbAI.plist"));
+    // A one second margin keeps same-batch writes on the Hello side.
+    return hello < 0 || alias > hello + 1.0;
+}
+
 // One bounded, read-only snapshot read per page visit; the cell factory does no IO.
 // NO means unavailable/invalid; YES with an empty dictionary is a valid empty snapshot.
-static BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output) {
+BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output) {
     if (!output) return NO;
     *output = nil;
     NSString *path = wuqin_shellxsettingsnames_path();
@@ -65,20 +89,25 @@ static BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> 
     id rows = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
     if (![rows isKindOfClass:[NSArray class]]) return NO;
 
-    NSString *name = nil;
-    BOOL seen = NO, duplicate = NO;
+    NSMutableDictionary *parsed = [NSMutableDictionary dictionary];
+    NSMutableSet *seen = [NSMutableSet set];
+    NSMutableSet *duplicate = [NSMutableSet set];
     for (id row in rows) {
         if (![row isKindOfClass:[NSDictionary class]]) continue;
         id identifier = row[@"identifier"];
-        if (![identifier isKindOfClass:[NSString class]] ||
-            ![(NSString *)identifier isEqualToString:WuqinShellXSettingsNamesAction2]) continue;
-        if (seen) { duplicate = YES; name = nil; continue; }
-        seen = YES;
+        if (!WuqinHelloActionIdentifier(identifier)) continue;
+        if ([seen containsObject:identifier]) {
+            [duplicate addObject:identifier];
+            [parsed removeObjectForKey:identifier];
+            continue;
+        }
+        [seen addObject:identifier];
         id candidate = row[@"name"];
         if ([candidate isKindOfClass:[NSString class]] && [candidate length] > 0 && [candidate length] <= 256)
-            name = candidate;
+            parsed[identifier] = candidate;
     }
-    *output = seen && !duplicate && name ? @{WuqinShellXSettingsNamesAction2: name} : @{};
+    for (NSString *identifier in duplicate) [parsed removeObjectForKey:identifier];
+    *output = [parsed copy];
     return YES;
 }
 
@@ -90,13 +119,21 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
     NSInteger index = ((NSInteger (*)(id, SEL, id))objc_msgSend)(controller, NSSelectorFromString(@"ss_flatIndex:"), indexPath);
     if (index < 0 || (NSUInteger)index >= items.count) return;
     id item = items[(NSUInteger)index];
-    if (![item isKindOfClass:[NSDictionary class]] || item[@"customName"] != nil) return;
-    NSString *rowID = item[@"id"];
-    if (![rowID isKindOfClass:[NSString class]] ||
-        ![(NSString *)rowID isEqualToString:WuqinShellXSettingsNamesAction2Row]) return;
-    NSString *name = names[WuqinShellXSettingsNamesAction2];
-    // If a previously overlaid name vanished, restore the visible cell's native default.
-    if (!name && previous[WuqinShellXSettingsNamesAction2]) name = item[@"name"];
+    if (![item isKindOfClass:[NSDictionary class]]) return;
+
+    NSString *identifier = WuqinHelloRowIdentifier(item[@"id"]);
+    if (!identifier) return;
+    NSString *name = names[identifier];
+    if (!name && previous[identifier]) {
+        id nativeName = item[@"customName"];
+        if (![nativeName isKindOfClass:[NSString class]] || ![nativeName length]) nativeName = item[@"name"];
+        if ([nativeName isKindOfClass:[NSString class]]) name = nativeName;
+    }
+    // A SHELLX label saved after the last Hello change is the newer intent.
+    if (wuqin_shellx_alias_preferred()) {
+        id alias = item[@"customName"];
+        if ([alias isKindOfClass:[NSString class]] && [alias length]) name = alias;
+    }
     if ([name isKindOfClass:[NSString class]] && ![cell.textLabel.text isEqualToString:name]) cell.textLabel.text = name;
 }
 
@@ -132,27 +169,54 @@ static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controlle
         wuqin_shellxsettingsnames_title(controller, cell, [table indexPathForCell:cell], names, previous);
 }
 
+static BOOL wuqin_shellxsettingsnames_snapshotChangedForPage(NSDictionary *current,
+                                                              NSDictionary *baseline,
+                                                              BOOL baselineValid) {
+    if (![current isKindOfClass:[NSDictionary class]]) return NO;
+    // Hello actions 1..4 share one rule. A page refresh is needed when
+    // any tracked name changes, including an action name being removed.
+    if (!baselineValid) return YES;
+    NSDictionary *old = [baseline isKindOfClass:[NSDictionary class]] ? baseline : @{};
+    return ![current isEqualToDictionary:old];
+}
+
 static void wuqin_shellxsettingsnames_refreshVisiblePagesWithNames(NSDictionary *names) {
     if (![NSThread isMainThread] || ![names isKindOfClass:[NSDictionary class]]) return;
     for (UIViewController *list in WuqinShellXSettingsNamesVisibleLists.allObjects) {
-        if (wuqin_shellxsettingsnames_pageIsVisible(list) &&
-            object_getClass(list) == WuqinShellXSettingsNamesListClass)
-            ((void (*)(id, SEL))objc_msgSend)(list, NSSelectorFromString(@"reloadSpecifiers"));
+        if (!wuqin_shellxsettingsnames_pageIsVisible(list) ||
+            object_getClass(list) != WuqinShellXSettingsNamesListClass) continue;
+        NSDictionary *baseline = objc_getAssociatedObject(list, &WuqinShellXSettingsNamesBaselineNamesKey);
+        BOOL baselineValid = [objc_getAssociatedObject(list, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
+        if (!wuqin_shellxsettingsnames_snapshotChangedForPage(names, baseline, baselineValid)) continue;
+        ((void (*)(id, SEL))objc_msgSend)(list, NSSelectorFromString(@"reloadSpecifiers"));
+        objc_setAssociatedObject(list, &WuqinShellXSettingsNamesBaselineNamesKey,
+                                 names, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(list, &WuqinShellXSettingsNamesBaselineValidKey,
+                                 @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    for (UIViewController *menu in WuqinShellXSettingsNamesVisibleMenus.allObjects)
+    for (UIViewController *menu in WuqinShellXSettingsNamesVisibleMenus.allObjects) {
+        if (!wuqin_shellxsettingsnames_pageIsVisible(menu) ||
+            object_getClass(menu) != WuqinShellXSettingsNamesMenuClass) continue;
+        NSDictionary *baseline = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineNamesKey);
+        BOOL baselineValid = [objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
+        if (!wuqin_shellxsettingsnames_snapshotChangedForPage(names, baseline, baselineValid)) continue;
         wuqin_shellxsettingsnames_applyMenuNames(menu, names);
+        objc_setAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineNamesKey,
+                                 names, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineValidKey,
+                                 @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
 }
 
-static BOOL wuqin_shellxsettingsnames_snapshotConfirmsAction2Change(NSDictionary *current,
-                                                                     NSDictionary *baseline,
-                                                                     BOOL baselineValid) {
+static BOOL wuqin_shellxsettingsnames_snapshotConfirmsTrackedNameChange(NSDictionary *current,
+                                                                          NSDictionary *baseline,
+                                                                          BOOL baselineValid) {
     if (![current isKindOfClass:[NSDictionary class]]) return NO;
-    NSString *action2 = @"cn.zqbb.snapper3.plugin.ai.action.2";
-    NSString *currentName = current[action2];
-    if (![currentName isKindOfClass:[NSString class]] || currentName.length == 0) return NO;
-    if (!baselineValid) return YES;
-    NSString *baselineName = baseline[action2];
-    return ![currentName isEqualToString:baselineName];
+    // A valid non-empty snapshot can prove that at least one Hello name was
+    // refreshed. An empty snapshot cannot prove a change after a failed read.
+    if (!baselineValid) return current.count > 0;
+    NSDictionary *old = [baseline isKindOfClass:[NSDictionary class]] ? baseline : @{};
+    return ![current isEqualToDictionary:old];
 }
 
 static void wuqin_shellxsettingsnames_cancelChangedPageRetries(NSDictionary *current) {
@@ -160,7 +224,7 @@ static void wuqin_shellxsettingsnames_cancelChangedPageRetries(NSDictionary *cur
         if (!wuqin_shellxsettingsnames_pageIsVisible(controller)) continue;
         NSDictionary *baseline = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineNamesKey);
         BOOL valid = [objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
-        if (wuqin_shellxsettingsnames_snapshotConfirmsAction2Change(current, baseline, valid))
+        if (wuqin_shellxsettingsnames_snapshotConfirmsTrackedNameChange(current, baseline, valid))
             objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesRequestGenerationKey,
                                      @(++WuqinShellXSettingsNamesAppearance), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -168,7 +232,7 @@ static void wuqin_shellxsettingsnames_cancelChangedPageRetries(NSDictionary *cur
         if (!wuqin_shellxsettingsnames_pageIsVisible(controller)) continue;
         NSDictionary *baseline = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineNamesKey);
         BOOL valid = [objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
-        if (wuqin_shellxsettingsnames_snapshotConfirmsAction2Change(current, baseline, valid))
+        if (wuqin_shellxsettingsnames_snapshotConfirmsTrackedNameChange(current, baseline, valid))
             objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesRequestGenerationKey,
                                      @(++WuqinShellXSettingsNamesAppearance), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -190,7 +254,7 @@ static void wuqin_shellxsettingsnames_requestRefresh(UIViewController *controlle
         currentAppearance.unsignedIntegerValue != appearance) return;
     NSDictionary *current = nil;
     if (wuqin_shellxsettingsnames_read(&current) &&
-        wuqin_shellxsettingsnames_snapshotConfirmsAction2Change(current, baseline, baselineValid)) {
+        wuqin_shellxsettingsnames_snapshotConfirmsTrackedNameChange(current, baseline, baselineValid)) {
         wuqin_shellxsettingsnames_refreshFromValidSnapshot(current);
         return;
     }

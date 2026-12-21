@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = (ROOT / 'Sources/WuqinShellXHelloBridge.m').read_text()
 MENU_REFRESH = (ROOT / 'Sources/WuqinShellXHelloBridgeMenuRefresh.m').read_text()
 SETTINGS_NAMES = (ROOT / 'Sources/WuqinShellXHelloBridgeSettingsNames.m').read_text()
+HEADER = (ROOT / 'Sources/WuqinShellXHelloBridgeMetadata.h').read_text()
 CONTROL = (ROOT / 'control').read_text()
 MAKE = (ROOT / 'Makefile').read_text()
 README = (ROOT / 'README.md').read_text()
@@ -121,15 +122,26 @@ check(list_appear.index('WuqinShellXSettingsNamesListAppear(self, cmd, animated)
 check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shellxsettingsnames_read(' not in SETTINGS_NAMES.split(
       'static UITableViewCell *wuqin_shellxsettingsnames_cell', 1)[1].split('static BOOL', 1)[0],
       'order page reads on entry, not per cell')
-check('WuqinShellXSettingsNamesAction2' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_isHelloID' not in SETTINGS_NAMES and
-      'WuqinShellXSettingsNamesAction2Row' in SETTINGS_NAMES,
-      'lean snapshot parser and overlay target only action 2')
-check(SETTINGS_NAMES.index('item[@"customName"] != nil') < SETTINGS_NAMES.index('cell.textLabel.text = name'),
-      'explicit aliases take precedence before native cell label assignment')
-check('snapshotConfirmsAction2Change' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
-      'only an observed action2 name change cancels delayed retries')
+check('WuqinHelloActionIdentifier(identifier)' in SETTINGS_NAMES and
+      'WuqinHelloRowIdentifier(item[@"id"])' in SETTINGS_NAMES and
+      'SettingsNamesAction2' not in SETTINGS_NAMES,
+      'one helper covers Hello actions 1 to 4 with no per-action branch')
+check('if (wuqin_shellx_alias_preferred())' in SETTINGS_NAMES and
+      SETTINGS_NAMES.index('wuqin_shellx_alias_preferred()') <
+      SETTINGS_NAMES.index('cell.textLabel.text = name'),
+      'recency rule decides before the label is overwritten')
+check('wuqin_shellxsettingsnames_snapshotConfirmsChange' in SETTINGS_NAMES or
+      'snapshotConfirms' in SETTINGS_NAMES,
+      'delayed retries cancel only on an observed snapshot change')
+check('BOOL wuqin_shellx_alias_preferred(void)' in SETTINGS_NAMES and
+      'BOOL wuqin_shellx_alias_preferred(void)' in HEADER and
+      'wuqin_shellx_alias_preferred()' in MENU_REFRESH,
+      'one recency rule shared by Preferences and the SpringBoard overlay')
+check('com.iosdump.screenshotshell.plist' in SETTINGS_NAMES and
+      'cn.zqbb.HelloKbAI.plist' in SETTINGS_NAMES,
+      'recency compares only the two native preference files')
+check('alias > hello + 1.0' in SETTINGS_NAMES,
+      'same-batch writes keep the Hello side by one second')
 check('if (!wuqin_shellxsettingsnames_read(&names)) return;' in SETTINGS_NAMES,
       'invalid metadata completion preserves the bounded retry path')
 check('retry >= 2' in SETTINGS_NAMES and 'delays[] = {0.8, 1.6}' in SETTINGS_NAMES,
