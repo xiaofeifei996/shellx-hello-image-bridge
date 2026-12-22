@@ -119,8 +119,9 @@ BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
         if (![row isKindOfClass:[NSDictionary class]]) continue;
         NSString *identifier = WuqinHelloRowIdentifier(row[@"id"]);
         id alias = row[@"customName"];
-        if (identifier && [alias isKindOfClass:[NSString class]] && alias.length <= 256 && alias.length)
-            aliases[identifier] = alias;
+        NSString *aliasText = [alias isKindOfClass:[NSString class]] ? (NSString *)alias : nil;
+        if (identifier && aliasText.length <= 256 && aliasText.length)
+            aliases[identifier] = aliasText;
     }
     *output = [aliases copy];
     return YES;
@@ -141,7 +142,8 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
     // SHELLX customName is the user's explicit alias. Keep it stable across
     // Hello metadata refreshes; Hello's current name is only the fallback.
     id alias = item[@"customName"];
-    NSString *name = ([alias isKindOfClass:[NSString class]] && alias.length) ? alias : names[identifier];
+    NSString *aliasText = [alias isKindOfClass:[NSString class]] ? (NSString *)alias : nil;
+    NSString *name = aliasText.length ? aliasText : names[identifier];
     if (!name && previous[identifier]) name = item[@"name"];
     if ([name isKindOfClass:[NSString class]] && ![cell.textLabel.text isEqualToString:name]) cell.textLabel.text = name;
 }
