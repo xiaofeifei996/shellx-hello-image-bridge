@@ -83,14 +83,12 @@ static id wuqin_menurefresh_object(id object, NSString *getter) {
 
 static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
     if (!ids.count || ids.count > 512) return;
-    // A SHELLX label saved later than the last Hello change is the native title
-    // already; only override when Hello's name is the newer intent.
-    if (wuqin_shellx_alias_preferred()) return;
     NSMutableArray *labels = [NSMutableArray array];
-    NSArray *bars = @[@"initialBottomBar", @"actionStack"];
+    NSMutableArray *bars = [NSMutableArray array];
+    NSArray *barKeys = @[@"initialBottomBar", @"actionStack"];
     NSArray *actions = @[@"pluginInitBtnTapped:", @"pluginActionBtnTapped:"];
-    for (NSUInteger i = 0; i < bars.count; i++) {
-        id stack = wuqin_menurefresh_object(window, bars[i]);
+    for (NSUInteger i = 0; i < barKeys.count; i++) {
+        id stack = wuqin_menurefresh_object(window, barKeys[i]);
         if (!stack) continue;
         NSArray *views = wuqin_menurefresh_object(stack, @"arrangedSubviews");
         if (![views isKindOfClass:NSArray.class]) return;
@@ -100,17 +98,31 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
             if (![targets containsObject:actions[i]]) continue;
             id label = wuqin_menurefresh_object(view, @"titleLabel");
             [labels addObject:[label isKindOfClass:UILabel.class] ? label : NSNull.null];
+            [bars addObject:@(i)];
         }
     }
     // Unknown layout: leave every native title alone rather than guessing.
     if (labels.count != ids.count) return;
     NSDictionary *names = nil;
     if (!wuqin_shellxsettingsnames_read(&names)) return;
+    NSMutableDictionary *resolved = [NSMutableDictionary dictionary];
+    NSArray *scopes = @[@"springboard-initial", @"springboard-action"];
     for (NSUInteger i = 0; i < ids.count; i++) {
-        NSString *name = names[ids[i]];
+        NSString *candidate = ids[i];
+        if (!WuqinHelloActionIdentifier(candidate)) continue;
+        NSUInteger barIndex = [bars[i] unsignedIntegerValue];
+        if (barIndex >= scopes.count) continue;
+        NSString *scope = scopes[barIndex];
+        NSDictionary *display = resolved[scope];
+        if (!display) {
+            display = wuqin_shellxsettingsnames_resolve(
+                names, wuqin_shellxsettingsnames_aliases(scope), scope);
+            resolved[scope] = display ?: @{};
+        }
+        NSString *title = display[candidate];
         UILabel *label = labels[i];
-        if (name && [label isKindOfClass:UILabel.class] && ![label.text isEqualToString:name])
-            label.text = name;
+        if (title.length && [label isKindOfClass:UILabel.class] && ![label.text isEqualToString:title])
+            label.text = title;
     }
 }
 

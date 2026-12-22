@@ -126,22 +126,28 @@ check('WuqinHelloActionIdentifier(identifier)' in SETTINGS_NAMES and
       'WuqinHelloRowIdentifier(item[@"id"])' in SETTINGS_NAMES and
       'SettingsNamesAction2' not in SETTINGS_NAMES,
       'one helper covers Hello actions 1 to 4 with no per-action branch')
-check('if (wuqin_shellx_alias_preferred())' in SETTINGS_NAMES and
-      SETTINGS_NAMES.index('wuqin_shellx_alias_preferred()') <
-      SETTINGS_NAMES.index('cell.textLabel.text = name'),
-      'recency rule decides before the label is overwritten')
-check('wuqin_shellxsettingsnames_snapshotConfirmsChange' in SETTINGS_NAMES or
-      'snapshotConfirms' in SETTINGS_NAMES,
-      'delayed retries cancel only on an observed snapshot change')
-check('BOOL wuqin_shellx_alias_preferred(void)' in SETTINGS_NAMES and
-      'BOOL wuqin_shellx_alias_preferred(void)' in HEADER and
-      'wuqin_shellx_alias_preferred()' in MENU_REFRESH,
-      'one recency rule shared by Preferences and the SpringBoard overlay')
-check('com.iosdump.screenshotshell.plist' in SETTINGS_NAMES and
-      'cn.zqbb.HelloKbAI.plist' in SETTINGS_NAMES,
-      'recency compares only the two native preference files')
-check('alias > hello + 1.0' in SETTINGS_NAMES,
-      'same-batch writes keep the Hello side by one second')
+check('wuqin_shellx_alias_preferred' not in SETTINGS_NAMES and
+      'wuqin_shellx_alias_preferred' not in HEADER and
+      'wuqin_shellx_alias_preferred' not in MENU_REFRESH and
+      '> hello + 1.0' not in SETTINGS_NAMES,
+      'file-modification recency rule is gone')
+check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
+      'NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in HEADER,
+      'per-action resolver is shared by both processes')
+check('helloChanged' in SETTINGS_NAMES and 'aliasChanged' in SETTINGS_NAMES and
+      'winner = @"hello"' in SETTINGS_NAMES and '@"alias" : @"hello"' in SETTINGS_NAMES,
+      'each action remembers its own Hello name, alias and winner')
+check('wuqin_shellxsettingsnames_resolve(' in MENU_REFRESH and
+      MENU_REFRESH.count('wuqin_shellxsettingsnames_aliases(scope)') == 1 and
+      'scopes = @[@"springboard-initial", @"springboard-action"]' in MENU_REFRESH,
+      'SpringBoard menu bars resolve each action separately')
+check(SETTINGS_NAMES.count('com.wuqin.shellxhellobridge.namestate') == 1 and
+      'CFPreferencesSetAppValue' in SETTINGS_NAMES and 'CFPreferencesCopyAppValue' in SETTINGS_NAMES and
+      'writeToFile' not in SETTINGS_NAMES,
+      'adapter state is kept only in its own preferences domain')
+check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
+      'static NSString *wuqin_shellxsettingsnames_text(id value)' in SETTINGS_NAMES,
+      'resolve normalizes empty values before deciding')
 check('if (!wuqin_shellxsettingsnames_read(&names)) return;' in SETTINGS_NAMES,
       'invalid metadata completion preserves the bounded retry path')
 check('retry >= 2' in SETTINGS_NAMES and 'delays[] = {0.8, 1.6}' in SETTINGS_NAMES,

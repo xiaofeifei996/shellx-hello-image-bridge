@@ -12,7 +12,7 @@ SpringBoard 仍由 SHELLX 11.3 原生 `SHELLXPluginManager syncPluginsToSettings
 
 现在 Preferences 打开 SHELLX 插件列表或菜单排序页时，会先呈现本地已有快照，再通过固定的 metadata-only Darwin 唤醒请求 SpringBoard 同步。SpringBoard 主线程按 ABI 守卫调用原生同步，并通知 Preferences 重新读取；请求合并、节流，页面重试次数有上限。通知不包含路径、偏好值、图片或 URL，也不打开截图 UI。若快照读取短暂失败，菜单排序页保留最后一次有效名称。
 
-插件列表使用 SHELLX 的原生 `reloadSpecifiers` 重建；排序页只覆盖没有 `customName` 的 Hello 动作 2 显示标签。动作 3「取字」和动作 4「翻译」按用户要求保持原样，即使当前 item 未携带 `customName`；其他顺序、选择状态和偏好也不改。仍需真机验证 RootHide 跨进程快照可见性、私有控制器 hook、原生列表重读以及改名 getter 的运行时行为；本地编译/host fixture 不代表设备 UI 已验收。
+插件列表使用 SHELLX 的原生 `reloadSpecifiers` 重建；排序页按 action.1–4 逐动作解析 Hello 名称和 SHELLX `customName`，只覆盖匹配到的标题，不猜未知布局。每个动作独立记住最近的 Hello 名称、SHELLX 别名和当前胜者：首次有别名时显示别名；该动作的 Hello 名称变化时只切换该动作到 Hello；之后该动作的 SHELLX 别名变化再切回别名；别名清空则回退 Hello。状态只写入本插件自己的 CFPreferences 域，两个原生偏好文件始终只读，不使用文件修改时间。其他顺序、选择状态和偏好也不改。仍需真机验证 RootHide 跨进程快照可见性、私有控制器 hook、原生列表重读以及改名 getter 的运行时行为；本地编译/host fixture 不代表设备 UI 已验收。
 
 包标识：`com.wuqin.shellxhellobridge`。升级目标是旧图片桥 `com.axs.shellxhellobridge`；控制元数据声明替换旧图片桥及分离启动器 `com.axs.shellxhellolauncher`。安装此合并包时，包管理器可能卸载上述旧包；本轮没有连接或操作手机。
 
@@ -51,11 +51,14 @@ prefs://root=shellx_hello
 
 GitHub Actions 使用固定 RootHide Theos、iPhoneOS 16.5 SDK，分别构建 arm64 / arm64e，并验证包结构与 CodeDirectory 页哈希。离线核验不等于 CMS / iOS 信任判断，也不代表真机加载、菜单或 UI 验收。
 
-## 统一名称规则（1.0.0-15 基线改造）
+## 统一名称规则（逐动作状态，基于 1.0.0-15）
 
-四个 Hello 动作（1～4）走同一条规则，没有任何按动作区分：显示 Hello 当前名称，除非你在 SHELLX 里保存的自定义名比 Hello 的动作改名更晚。判定只读比较两个原生文件：
+四个 Hello 动作（1～4）走同一条规则，但每个动作独立记录，不会因为另一个动作改名而连带变化：
 
-- `com.iosdump.screenshotshell.plist`（你在 SHELLX 保存的 `customName`）
-- `cn.zqbb.HelloKbAI.plist`（Hello 的动作名称）
+- 首次同时看到 Hello 名称和 SHELLX `customName` 时显示 SHELLX 别名。
+- 某一个动作的 Hello 名称变化时，只把该动作切换为新的 Hello 名称；其他动作保持各自当前显示。
+- 之后该动作的 SHELLX 别名变化时，只把该动作切回新的别名；别名清空则回退到当前 Hello 名称。
+- 解析状态保存于本插件自己的 CFPreferences 域；`com.iosdump.screenshotshell.plist` 与 `cn.zqbb.HelloKbAI.plist` 始终只读，不比较文件修改时间，不写回原生偏好。
+- Preferences 和 SpringBoard 使用相同 resolver；SpringBoard 对 initial/action 两个菜单栏分别配对 action.1–4，只更新能可靠匹配的标题，未知布局不猜。
 
-SHELLX 那份晚于 Hello 1 秒以上就以 SHELLX 为准，否则以 Hello 为准；Hello 名称被删时回退到该动作原来的显示名。只做只读比对与 `titleLabel.text` 替换，不写偏好、不清别名、不改启用状态、图标、顺序与选择状态。
+离线 fixture 仍不能代替真机 UI 验收。应逐动作验证：修改 Hello 的一个动作时，另一个已有 SHELLX 别名的动作保持不变；再修改前一动作的 SHELLX 别名时，仅前一动作切回别名。
