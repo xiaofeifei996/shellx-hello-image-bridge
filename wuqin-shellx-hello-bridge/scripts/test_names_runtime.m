@@ -426,15 +426,15 @@ static void TestMalformedAndOversized(void) {
     FixturePage *menu = [NSClassFromString(@"SSMenuOrderController") new]; ConfigureItems(menu);
     // Establish a good presentation, then prove invalid reads preserve it.
     Write(@[Row(1, @"保留"), Row(2, @"二"), Row(4, @"四")]); Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "good snapshot is applied before failure");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "SHELLX alias remains over a good Hello snapshot");
     Write(@{ @"not": @"an array" }); Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "invalid plist preserves last good visible name");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "invalid plist preserves last SHELLX alias");
     Unlink(); Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "missing snapshot preserves last good visible name");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "missing snapshot preserves last SHELLX alias");
     NSMutableData *big = [NSMutableData dataWithLength:(512 * 1024) + 1];
     Check([big writeToFile:Snapshot atomically:YES], "write oversized temporary snapshot");
     Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "oversized snapshot preserves last good visible name");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "oversized snapshot preserves last SHELLX alias");
 }
 static void TestPreferencesHostGuard(void) {
     Host = @"com.apple.springboard"; ConfigureSnapshotValid();
