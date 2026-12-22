@@ -123,10 +123,14 @@ check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shel
       'order page reads on entry, not per cell')
 check(all(f'WuqinShellXSettingsNamesAction{number}' in SETTINGS_NAMES for number in range(1, 5)) and
       'wuqin_shellxsettingsnames_actions()' in SETTINGS_NAMES and
-      'substringFromIndex:[@"plugin_" length]' in SETTINGS_NAMES,
+      '[@"plugin_" stringByAppendingString:identifier]' in SETTINGS_NAMES and 'isEqual:row[@"id"]' in SETTINGS_NAMES,
       'metadata names map only by exact action identifiers 1..4')
-check(SETTINGS_NAMES.index('item[@"customName"] != nil') < SETTINGS_NAMES.index('cell.textLabel.text = name'),
-      'native customName aliases take precedence over metadata fallback')
+check('wantSnapperAction%lu' in SETTINGS_NAMES and 'old[@"anchor"]' in SETTINGS_NAMES and
+      'WuqinShellXSettingsNamesSave(self, cmd);' in SETTINGS_NAMES and 'st_mtime' not in SETTINGS_NAMES,
+      'observe aliases at save, not by whole-file time')
+check('pluginForId:' in MENU_REFRESH and 'target == WuqinMenuRefreshWindow' in MENU_REFRESH and
+      'pluginInitBtnTapped:' in MENU_REFRESH and 'pluginActionBtnTapped:' in MENU_REFRESH,
+      'both bars map on binding inside the rebuilding window')
 check('snapshotConfirmsActionChange' in SETTINGS_NAMES and
       'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
       'any observed action 1..4 name change cancels delayed retries')

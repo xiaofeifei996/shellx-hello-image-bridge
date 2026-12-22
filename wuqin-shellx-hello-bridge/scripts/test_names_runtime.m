@@ -16,7 +16,8 @@
 
 static unsigned Checks, Failures, HookCalls, Opens, SyncCalls, SharedCalls;
 static unsigned ListAppears, MenuAppears, Reloads, CellCalls, OriginalReloads;
-static NSString *Host, *Mode, *Snapshot, *Directory;
+#define UIApplicationDidBecomeActiveNotification @"WuqinFixtureBecameActive"
+static NSString *Host, *Mode, *Snapshot, *Directory, *Slots, *Menus, *TestSuite;
 static NSMutableArray<NSString *> *Events;
 static NSMutableArray<NSDictionary *> *Jobs;
 static NSMutableDictionary<NSNumber *, NSDictionary *> *Observers;
@@ -94,6 +95,8 @@ uint32_t notify_post(const char *name) {
     return NOTIFY_STATUS_OK;
 }
 NSString *WuqinNamesFixtureRootedPath(NSString *path) {
+    if ([path hasSuffix:@"cn.zqbb.HelloKbAI.plist"]) return NilPath ? nil : Slots;
+    if ([path hasSuffix:@"com.iosdump.screenshotshell.plist"]) return NilPath ? nil : Menus;
     Check([path hasSuffix:@"shellx_plugins.plist"], "snapshot path is native metadata only");
     return NilPath ? nil : Snapshot;
 }
@@ -133,6 +136,17 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 @end
 @implementation UIView
 @end
+@interface UIControl (WuqinFixtureBind)
+- (void)addTarget:(id)target action:(SEL)action forControlEvents:(UIControlEvents)events;
+@end
+@implementation UIControl
+- (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)event {
+    (void)target; (void)event; return self.fixtureAction ? @[self.fixtureAction] : @[];
+}
+- (void)addTarget:(id)target action:(SEL)action forControlEvents:(UIControlEvents)events {
+    (void)target; (void)events; self.fixtureAction = NSStringFromSelector(action);
+}
+@end
 @implementation UINavigationController
 @end
 @implementation UIViewController
@@ -151,6 +165,8 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 @end
 
 @interface FixturePage : UIViewController
+@property(nonatomic) BOOL isActionMenu, isFloatMenu, isEditorMenu, isMarkMenu;
+- (void)saveConfig;
 @property(nonatomic, strong) UITableView *tableView;
 @property(nonatomic, copy) NSArray *items;
 @property(nonatomic, strong) NSMutableIndexSet *selection;
@@ -165,6 +181,7 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 - (UIView *)view;
 @end
 @implementation FixturePage
+- (void)saveConfig { Event(@"original-save"); }
 - (instancetype)init {
     if ((self = [super init])) {
         _tableView = [UITableView new]; _items = @[];
@@ -207,7 +224,28 @@ static id Shared(id self, SEL command) {
     return NilManager ? nil : NativeManager;
 }
 static void Sync(id self, SEL command) { (void)self; (void)command; SyncCalls++; Event(@"native-sync"); }
-static void NativeReload(id self, SEL command) { (void)self; (void)command; OriginalReloads++; Event(@"native-area-reload"); }
+static NSMutableArray<UIControl *> *Buttons;
+static id FixtureLookup(id area, SEL cmd, NSString *row) {
+    (void)cmd; return [row isEqual:@"missing"] ? nil : area;
+}
+static void NativeReload(id self, SEL command) {
+    (void)command; OriginalReloads++; Event(@"native-area-reload");
+    if (!Buttons) return;
+    [Buttons removeAllObjects];
+    // Mixed order, an unrelated button and a failed lookup are intentional.
+    for (NSNumber *index in @[@4, @3, @4, @5, @0, @4]) {
+        BOOL initial = Buttons.count == 2;
+        NSString *row = index.intValue ? [NSString stringWithFormat:@"plugin_cn.zqbb.snapper3.plugin.ai.action.%@", index] : @"missing";
+        UIControl *b = [NSClassFromString(initial ? @"SSSquareButton" : @"SSMenuIconTextButton") new];
+        b.titleLabel = [UILabel new]; b.titleLabel.text = @"native";
+        SEL action = NSSelectorFromString(initial ? @"pluginInitBtnTapped:" : @"pluginActionBtnTapped:");
+        if (Buttons.count == 5) action = NSSelectorFromString(@"unrelated:");
+        ((id (*)(id, SEL, id))objc_msgSend)(self, NSSelectorFromString(@"pluginForId:"), row);
+        [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+        Check([b.fixtureAction isEqual:NSStringFromSelector(action)], "native target binding still runs");
+        [Buttons addObject:b];
+    }
+}
 static void RegisterManager(void) {
     Class cls = objc_allocateClassPair(NSObject.class, "SHELLXPluginManager", 0);
     Check(cls != Nil, "manager class allocated");
@@ -218,6 +256,11 @@ static void RegisterManager(void) {
     objc_registerClassPair(cls); NativeManager = [cls new];
     Class area = objc_allocateClassPair(NSObject.class, "SSAreaCaptureWindow", 0);
     class_addMethod(area, NSSelectorFromString(@"reloadPluginsUI"), (IMP)NativeReload, "v@:");
+    if (Buttons) {
+        objc_registerClassPair(objc_allocateClassPair(UIControl.class, "SSSquareButton", 0));
+        objc_registerClassPair(objc_allocateClassPair(UIControl.class, "SSMenuIconTextButton", 0));
+        class_addMethod(area, NSSelectorFromString(@"pluginForId:"), (IMP)FixtureLookup, "@@:@");
+    }
     objc_registerClassPair(area);
 }
 static Class RegisterPage(const char *name, BOOL bad) {
@@ -274,7 +317,7 @@ static void InstallNames(void) {
     RegisterPage("SSPluginsListController", NO);
     RegisterPage("SSMenuOrderController", NO);
     wuqin_shellxhellobridge_installSettingsNames();
-    Check(HookCalls == 3, "list, menu cell and menu appear hooks install");
+    Check(HookCalls == 4, "list, menu cell, save and menu appear hooks install");
     Check(EventCount([@"register:" stringByAppendingString:@WUQIN_SHELLX_METADATA_COMPLETED]) == 1,
           "Preferences registers completion before any request");
 }
@@ -361,8 +404,62 @@ static void TestNamesABIGuards(BOOL badList, BOOL badMenu) {
         class_addMethod(menu, @selector(tableView:cellForRowAtIndexPath:), (IMP)Sync, "v@:");
     }
     wuqin_shellxhellobridge_installSettingsNames();
-    unsigned expected = badList ? 2 : (badMenu ? 1 : 3);
+    unsigned expected = badList ? 3 : (badMenu ? 1 : 4);
     Check(HookCalls == expected, "incompatible names ABI is rejected without unsafe call");
+}
+static void WuqinFixturePlist(NSString *path, NSDictionary *dict) {
+    NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:dict format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    Check([bytes writeToFile:path atomically:YES], "fixture plist is available");
+}
+static void WuqinFixtureFollow(void) {
+    Host = @"com.apple.Preferences"; InstallNames();
+    Write(@[Row(4, @"旧缓存"), Row(3, @"取字")]);
+    WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"中英互译", @"wantSnapperAction3":@"识字"});
+    FixturePage *menu = [NSClassFromString(@"SSMenuOrderController") new];
+    menu.isActionMenu = YES;
+    NSString *four = [@"plugin_" stringByAppendingString:Hello(4)];
+    NSString *three = [@"plugin_" stringByAppendingString:Hello(3)];
+    menu.items = @[@{@"id":four, @"name":@"旧缓存"}, @{@"id":three, @"customName":@"独立"}];
+    UITableViewCell *cell = [UITableViewCell new]; menu.tableView.visibleCells = @[cell]; Appear(menu);
+    Check([cell.textLabel.text isEqual:@"中英互译"], "current Hello slot overrides stale snapshot");
+    menu.presentedViewController = [UIViewController new];
+    menu.items = @[@{@"id":four, @"customName":@"翻译"}, menu.items[1]];
+    [menu saveConfig];
+    Check(EventCount(@"original-save") == 1, "native save is kept exactly once");
+    cell = [menu tableView:menu.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:0]];
+    menu.tableView.visibleCells = @[cell]; menu.presentedViewController = nil;
+    Check([cell.textLabel.text isEqual:@"翻译"], "new SHELLX alias wins during table rebuild");
+    WuqinFixturePlist(Menus, @{@"AreaActionMenuConfig":menu.items, @"AreaInitialMenuConfig":@[@{@"id":four, @"customName":@"首栏"}]});
+    Buttons = [NSMutableArray array]; Host = @"com.apple.springboard"; RegisterManager();
+    wuqin_shellxhellobridge_installPluginNameRefresh();
+    id area = [NSClassFromString(@"SSAreaCaptureWindow") new];
+    void (^rebuild)(void) = ^{ ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI")); };
+    rebuild();
+    Check([Buttons[0].titleLabel.text isEqual:@"翻译"] && [Buttons[2].titleLabel.text isEqual:@"首栏"], "independent aliases across mixed-order targets");
+    WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"图片解说", @"wantSnapperAction3":@"识字"});
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidBecomeActiveNotification object:nil];
+    Check([cell.textLabel.text isEqual:@"图片解说"], "Hello rename after alias refreshes still-visible settings");
+    rebuild();
+    Check([Buttons[0].titleLabel.text isEqual:@"图片解说"] && [Buttons[2].titleLabel.text isEqual:@"图片解说"], "new Hello title replaces stale aliases on both bars");
+    Check([Buttons[1].titleLabel.text isEqual:@"独立"], "another action retains its own alias");
+    for (NSUInteger i = 3; i < 6; i++) Check([Buttons[i].titleLabel.text isEqual:@"native"], "unrelated or missing identity stays native");
+    WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"中英互译", @"wantSnapperAction3":@"识字"});
+    Appear(menu);
+    Check([cell.textLabel.text isEqual:@"中英互译"], "old alias does not revive after cycling back");
+    menu.items = @[@{@"id":four, @"customName":@"新别名"}, menu.items[1]]; [menu saveConfig]; Appear(menu);
+    Check([cell.textLabel.text isEqual:@"新别名"], "another SHELLX edit wins again");
+    unlink(Slots.fileSystemRepresentation); Appear(menu);
+    Check([cell.textLabel.text isEqual:@"新别名"], "transient slot failure cannot retire alias due to stale snapshot");
+    WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"重置后"});
+    menu.items = @[@{@"id":four}, menu.items[1]]; [menu saveConfig]; Appear(menu);
+    Check([cell.textLabel.text isEqual:@"重置后"], "clearing the alias follows Hello");
+    for (NSUInteger i=1; i<=4; i++) {
+        NSString *row = [@"plugin_" stringByAppendingString:Hello(i)];
+        NSArray *items = @[@{@"id":row, @"customName":@"本地"}];
+        NSDictionary *before = wuqin_shellxsettingsnames_resolve(@{Hello(i):@"A"},items,@"fixture");
+        NSDictionary *after = wuqin_shellxsettingsnames_resolve(@{Hello(i):@"B"},items,@"fixture");
+        Check([before[row] isEqual:@"本地"] && [after[row] isEqual:@"B"], "same rule for each full action ID");
+    }
 }
 static void TestSpringBoard(void) {
     Host = @"com.apple.springboard"; RegisterManager();
@@ -411,12 +508,16 @@ int main(int argc, char **argv) {
         Snapshot = [Directory stringByAppendingPathComponent:
                     [NSString stringWithFormat:@"wuqin-names-%d.plist", getpid()]];
         Host = @"com.apple.Preferences";
+        Slots = [Snapshot stringByAppendingString:@".hello"]; Menus = [Snapshot stringByAppendingString:@".menus"];
+        TestSuite = [@"com.wuqin.fixture." stringByAppendingString:NSUUID.UUID.UUIDString];
+        WuqinShellXSettingsNamesState = [[NSUserDefaults alloc] initWithSuiteName:TestSuite];
         Method bundle = class_getInstanceMethod(NSBundle.class, @selector(bundleIdentifier));
         IMP original = method_setImplementation(bundle, (IMP)FakeBundle);
         Method uptime = class_getInstanceMethod(NSProcessInfo.class, @selector(systemUptime));
         IMP originalUptime = method_setImplementation(uptime, (IMP)FixtureUptime);
         if ([Mode isEqual:@"snapshot"]) TestSnapshotRows();
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
+        else if ([Mode isEqual:@"alias-follow"]) WuqinFixtureFollow();
         else if ([Mode isEqual:@"springboard"]) TestSpringBoard();
         else if ([Mode isEqual:@"other"]) TestPreferencesHostGuard();
         else if ([Mode isEqual:@"off-main"]) TestOffMain();
@@ -429,6 +530,8 @@ int main(int argc, char **argv) {
         else { fprintf(stderr, "unknown test mode: %s\n", Mode.UTF8String); return 2; }
         method_setImplementation(uptime, originalUptime);
         method_setImplementation(bundle, original); Unlink();
+        unlink(Slots.fileSystemRepresentation); unlink(Menus.fileSystemRepresentation);
+        [WuqinShellXSettingsNamesState removePersistentDomainForName:TestSuite];
         if (Failures) { fprintf(stderr, "FAIL names host runtime %s: %u/%u assertions failed\n", Mode.UTF8String, Failures, Checks); return 1; }
         printf("PASS names host runtime %s: %u assertions (mock Foundation/UIKit/Substrate/notify; not iOS)\n", Mode.UTF8String, Checks);
     }

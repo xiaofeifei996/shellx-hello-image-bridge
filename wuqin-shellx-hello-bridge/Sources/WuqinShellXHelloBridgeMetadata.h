@@ -6,4 +6,9 @@
 #define WUQIN_SHELLX_METADATA_REQUEST "com.wuqin.shellxhellobridge.metadata.request"
 #define WUQIN_SHELLX_METADATA_COMPLETED "com.wuqin.shellxhellobridge.metadata.completed"
 
+#import <Foundation/Foundation.h>
+
+// Resolved titles, keyed by full SHELLX row IDs. Missing entries stay native.
+NSArray<NSDictionary *> *wuqin_shellxsettingsnames_bars(void);
+
 #endif

@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <substrate.h>
@@ -61,12 +62,85 @@ static void wuqin_menurefresh_syncPluginMetadata(void) {
     }
 }
 
+// SHELLX 11.3 resolves a plugin immediately before wiring that button.
+// Match the lookup to its own target/action inside this window's reload only.
+// Never zip two lists by position: the bars can be reordered independently.
+typedef void (*WuqinMenuRefreshBindIMP)(id, SEL, id, SEL, UIControlEvents);
+static WuqinMenuRefreshBindIMP WuqinMenuRefreshSquare, WuqinMenuRefreshIcon;
+static id (*WuqinMenuRefreshLookup)(id, SEL, id);
+static id WuqinMenuRefreshWindow;
+static NSArray<NSDictionary *> *WuqinMenuRefreshBars;
+static NSString *WuqinMenuRefreshRow;
+
+static id wuqin_menurefresh_lookup(id self, SEL cmd, id row) {
+    id plugin = WuqinMenuRefreshLookup(self, cmd, row);
+    if ([NSThread isMainThread] && self == WuqinMenuRefreshWindow) {
+        WuqinMenuRefreshRow = nil;
+        if (plugin && [row isKindOfClass:NSString.class] &&
+            (WuqinMenuRefreshBars.firstObject[row] || WuqinMenuRefreshBars.lastObject[row]))
+            WuqinMenuRefreshRow = [row copy];
+    }
+    return plugin;
+}
+
+static void wuqin_menurefresh_bind(WuqinMenuRefreshBindIMP original, id button, SEL cmd,
+                                   id target, SEL action, UIControlEvents events) {
+    NSString *title = nil;
+    if ([NSThread isMainThread] && WuqinMenuRefreshRow && target == WuqinMenuRefreshWindow) {
+        NSString *row = WuqinMenuRefreshRow;
+        WuqinMenuRefreshRow = nil;
+        if (events == UIControlEventTouchUpInside) {
+            if (action == NSSelectorFromString(@"pluginInitBtnTapped:")) title = WuqinMenuRefreshBars.firstObject[row];
+            if (action == NSSelectorFromString(@"pluginActionBtnTapped:")) title = WuqinMenuRefreshBars.lastObject[row];
+        }
+    }
+    original(button, cmd, target, action, events);
+    if (!title.length) return;
+    id label = ((id (*)(id, SEL))objc_msgSend)(button, NSSelectorFromString(@"titleLabel"));
+    if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = title;
+}
+
+static void wuqin_menurefresh_square(id b, SEL c, id t, SEL a, UIControlEvents e) {
+    wuqin_menurefresh_bind(WuqinMenuRefreshSquare, b, c, t, a, e);
+}
+static void wuqin_menurefresh_icon(id b, SEL c, id t, SEL a, UIControlEvents e) {
+    wuqin_menurefresh_bind(WuqinMenuRefreshIcon, b, c, t, a, e);
+}
+
+static void wuqin_menurefresh_button(Class cls, IMP hook, WuqinMenuRefreshBindIMP *original) {
+    if (!cls || *original || ![cls isSubclassOfClass:UIControl.class] || cls == UIControl.class) return;
+    SEL bind = NSSelectorFromString(@"addTarget:action:forControlEvents:");
+    Method method = class_getInstanceMethod(cls, bind);
+    if (!wuqin_menurefresh_hasSignature(method, "v", 5) ||
+        !wuqin_menurefresh_methodType(method, 2, "@") || !wuqin_menurefresh_methodType(method, 3, ":") ||
+        !wuqin_menurefresh_methodType(method, 4, @encode(UIControlEvents)) ||
+        !wuqin_menurefresh_hasSignature(class_getInstanceMethod(cls, NSSelectorFromString(@"titleLabel")), "@", 2)) return;
+    MSHookMessageEx(cls, bind, hook, (IMP *)original);
+}
+
 static void wuqin_menurefresh_reloadPluginsUI(id self, SEL command) {
-    // SHELLX's sync method writes the metadata snapshot consumed by the
-    // original UI rebuild. Run it first, and always preserve the original path.
     wuqin_menurefresh_syncPluginMetadata();
-    if (WuqinOriginalReloadPluginsUI)
+    if (!WuqinOriginalReloadPluginsUI) return;
+    if (![NSThread isMainThread] || !WuqinMenuRefreshLookup) {
         WuqinOriginalReloadPluginsUI(self, command);
+        return;
+    }
+    id outerWindow = WuqinMenuRefreshWindow;
+    NSArray *outerBars = WuqinMenuRefreshBars;
+    NSString *outerRow = WuqinMenuRefreshRow;
+    WuqinMenuRefreshWindow = self;
+    WuqinMenuRefreshRow = nil;
+    WuqinMenuRefreshBars = nil;
+    @try {
+        WuqinMenuRefreshBars = wuqin_shellxsettingsnames_bars();
+    } @catch (__unused NSException *exception) { /* fall back to native titles */ }
+    @try {
+        WuqinOriginalReloadPluginsUI(self, command);
+    } @finally {
+        WuqinMenuRefreshWindow = outerWindow;
+        WuqinMenuRefreshBars = outerBars;
+        WuqinMenuRefreshRow = outerRow;
+    }
 }
 
 static void wuqin_menurefresh_registerMetadataRequests(void) {
@@ -96,6 +170,15 @@ static BOOL wuqin_menurefresh_tryInstall(void) {
     SEL selector = NSSelectorFromString(@"reloadPluginsUI");
     Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
     if (!wuqin_menurefresh_hasSignature(method, "v", 2)) return NO;
+    SEL lookup = NSSelectorFromString(@"pluginForId:");
+    Method plugin = class_getInstanceMethod(cls, lookup);
+    if (!WuqinMenuRefreshLookup && wuqin_menurefresh_hasSignature(plugin, "@", 3) &&
+        wuqin_menurefresh_methodType(plugin, 2, "@")) {
+        wuqin_menurefresh_button(NSClassFromString(@"SSSquareButton"), (IMP)wuqin_menurefresh_square, &WuqinMenuRefreshSquare);
+        wuqin_menurefresh_button(NSClassFromString(@"SSMenuIconTextButton"), (IMP)wuqin_menurefresh_icon, &WuqinMenuRefreshIcon);
+        if (WuqinMenuRefreshSquare && WuqinMenuRefreshIcon)
+            MSHookMessageEx(cls, lookup, (IMP)wuqin_menurefresh_lookup, (IMP *)&WuqinMenuRefreshLookup);
+    }
     MSHookMessageEx(cls, selector, (IMP)wuqin_menurefresh_reloadPluginsUI,
                     (IMP *)&WuqinOriginalReloadPluginsUI);
     WuqinMenuRefreshHookInstalled = WuqinOriginalReloadPluginsUI != NULL;

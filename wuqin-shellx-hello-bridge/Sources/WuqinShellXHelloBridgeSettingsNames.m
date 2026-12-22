@@ -16,7 +16,7 @@
 #import <roothide.h>
 #endif
 
-// Preferences reads SHELLX's native metadata snapshot on the two name pages,
+// Preferences reads the four current Hello slots and the SHELLX fallback snapshot,
 // requests a metadata-only refresh from SpringBoard, then consumes completion.
 // It never opens a screenshot or changes menu selections and aliases.
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
@@ -42,35 +42,39 @@ static void (*WuqinShellXSettingsNamesListAppear)(id, SEL, BOOL);
 static void (*WuqinShellXSettingsNamesMenuAppear)(id, SEL, BOOL);
 static UITableViewCell *(*WuqinShellXSettingsNamesMenuCell)(id, SEL, UITableView *, NSIndexPath *);
 
-static NSString *wuqin_shellxsettingsnames_path(void) {
+// All three native plists are read-only and bounded. Never read them per cell.
+static id wuqin_shellxsettingsnames_plist(NSString *path) {
 #if defined(THEOS_PACKAGE_SCHEME_ROOTHIDE)
-    return jbroot(WuqinShellXSettingsNamesSnapshot);
-#else
-    return WuqinShellXSettingsNamesSnapshot;
+    path = jbroot(path);
 #endif
-}
-
-// One bounded, read-only snapshot read per page visit; the cell factory does no IO.
-// NO means unavailable/invalid; YES with an empty dictionary is a valid empty snapshot.
-static BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output) {
-    if (!output) return NO;
-    *output = nil;
-    NSString *path = wuqin_shellxsettingsnames_path();
-    if (!path) return NO;
+    if (!path) return nil;
     int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) return NO;
+    if (fd < 0) return nil;
     struct stat info;
     if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
         info.st_size > (off_t)WuqinShellXSettingsNamesMaxBytes) {
         close(fd);
-        return NO;
+        return nil;
     }
     NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
     NSData *data = [file readDataUpToLength:WuqinShellXSettingsNamesMaxBytes + 1 error:NULL];
-    if (data.length != (NSUInteger)info.st_size) return NO;
-    id rows = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
-    if (![rows isKindOfClass:[NSArray class]]) return NO;
+    if (data.length != (NSUInteger)info.st_size) return nil;
+    return [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+}
 
+static NSString *wuqin_shellxsettingsnames_text(id value) {
+    return [value isKindOfClass:NSString.class] && [value length] && [value length] <= 256 ? value : nil;
+}
+
+// Hello's configured slot can change before SHELLX republishes its plugin list.
+static BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output) {
+    if (!output) return NO;
+    *output = nil;
+    id rows = wuqin_shellxsettingsnames_plist(WuqinShellXSettingsNamesSnapshot);
+    id slots = wuqin_shellxsettingsnames_plist(@"/var/mobile/Library/Preferences/cn.zqbb.HelloKbAI.plist");
+    if (![slots isKindOfClass:NSDictionary.class]) slots = nil;
+    BOOL valid = [rows isKindOfClass:NSArray.class];
+    if (!valid) rows = nil;
     NSMutableDictionary *names = [NSMutableDictionary dictionary];
     NSMutableSet *seen = [NSMutableSet set];
     NSMutableSet *duplicates = [NSMutableSet set];
@@ -90,8 +94,79 @@ static BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> 
             names[identifier] = candidate;
     }
     [names removeObjectsForKeys:duplicates.allObjects];
+    NSUInteger slot = 0;
+    for (NSString *identifier in wuqin_shellxsettingsnames_actions()) {
+        NSString *key = [NSString stringWithFormat:@"wantSnapperAction%lu", (unsigned long)++slot];
+        NSString *configured = wuqin_shellxsettingsnames_text(slots[key]);
+        if (configured) {
+            names[identifier] = configured;
+            names[key] = configured; // source marker; not a display identifier
+        }
+    }
+    if (!valid && !names.count) return NO;
     *output = [names copy];
     return YES;
+}
+
+static NSUserDefaults *WuqinShellXSettingsNamesState;
+static NSString * const WuqinShellXSettingsNamesInitial = @"AreaInitialMenuConfig";
+static NSString * const WuqinShellXSettingsNamesAction = @"AreaActionMenuConfig";
+
+// An alias belongs to the Hello value observed when that alias was set.
+// Once superseded it must not revive if Hello later cycles back to the old text.
+// Keep only this bridge's per-row records, never write either native domain.
+static NSDictionary *wuqin_shellxsettingsnames_resolve(NSDictionary *names, NSArray *items, NSString *scope) {
+    if (![items isKindOfClass:NSArray.class] || !scope || !names.count) return @{};
+    if (!WuqinShellXSettingsNamesState)
+        WuqinShellXSettingsNamesState = [[NSUserDefaults alloc] initWithSuiteName:@"com.wuqin.shellxhellobridge.aliasanchor"];
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    NSUInteger slot = 0;
+    for (NSString *identifier in wuqin_shellxsettingsnames_actions()) {
+        NSString *slotKey = [NSString stringWithFormat:@"wantSnapperAction%lu", (unsigned long)++slot];
+        NSString *hello = names[identifier];
+        if (!hello) continue;
+        NSString *rowID = [@"plugin_" stringByAppendingString:identifier];
+        NSDictionary *match = nil;
+        BOOL duplicate = NO;
+        for (id row in items) {
+            if (![row isKindOfClass:NSDictionary.class] || ![rowID isEqual:row[@"id"]]) continue;
+            if (match) { duplicate = YES; break; }
+            match = row;
+        }
+        if (duplicate) continue;
+        NSString *key = [scope stringByAppendingString:identifier];
+        NSDictionary *old = [WuqinShellXSettingsNamesState dictionaryForKey:key];
+        NSString *alias = wuqin_shellxsettingsnames_text(match[@"customName"]);
+        if (!alias) {
+            if (old) [WuqinShellXSettingsNamesState removeObjectForKey:key];
+            result[rowID] = hello;
+            continue;
+        }
+        BOOL sameAlias = [alias isEqual:old[@"alias"]];
+        if (sameAlias && old[@"direct"] && !names[slotKey] && old[@"anchor"]) {
+            result[rowID] = alias;
+            continue;
+        }
+        BOOL retired = sameAlias && ![hello isEqual:old[@"anchor"]];
+        if (!sameAlias || (retired && old[@"anchor"]) || (!retired && names[slotKey] && !old[@"direct"])) {
+            NSDictionary *record = retired ? @{@"alias":alias} :
+                (names[slotKey] ? @{@"alias":alias, @"anchor":hello, @"direct":@YES} : @{@"alias":alias, @"anchor":hello});
+            [WuqinShellXSettingsNamesState setObject:record forKey:key];
+        }
+        result[rowID] = retired ? hello : alias;
+    }
+    return result;
+}
+
+NSArray<NSDictionary *> *wuqin_shellxsettingsnames_bars(void) {
+    NSDictionary *names = nil;
+    if (!wuqin_shellxsettingsnames_read(&names) || !names.count) return nil;
+    id prefs = wuqin_shellxsettingsnames_plist(@"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist");
+    if (![prefs isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableArray *bars = [NSMutableArray array];
+    for (NSString *key in @[WuqinShellXSettingsNamesInitial, WuqinShellXSettingsNamesAction])
+        [bars addObject:wuqin_shellxsettingsnames_resolve(names, prefs[key] ?: @[], key)];
+    return bars;
 }
 
 static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell, NSIndexPath *indexPath,
@@ -102,14 +177,11 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
     NSInteger index = ((NSInteger (*)(id, SEL, id))objc_msgSend)(controller, NSSelectorFromString(@"ss_flatIndex:"), indexPath);
     if (index < 0 || (NSUInteger)index >= items.count) return;
     id item = items[(NSUInteger)index];
-    if (![item isKindOfClass:[NSDictionary class]] || item[@"customName"] != nil) return;
+    if (![item isKindOfClass:NSDictionary.class]) return;
     NSString *rowID = item[@"id"];
-    if (![rowID isKindOfClass:[NSString class]] || ![rowID hasPrefix:@"plugin_"]) return;
-    NSString *identifier = [rowID substringFromIndex:[@"plugin_" length]];
-    if (![wuqin_shellxsettingsnames_actions() containsObject:identifier]) return;
-    NSString *name = names[identifier];
-    // If a previously overlaid name vanished, restore the visible cell's native default.
-    if (!name && previous[identifier]) name = item[@"name"];
+    if (![rowID isKindOfClass:NSString.class]) return;
+    NSString *name = names[rowID];
+    if (!name && previous[rowID]) name = wuqin_shellxsettingsnames_text(item[@"customName"]) ?: item[@"name"];
     if ([name isKindOfClass:[NSString class]] && ![cell.textLabel.text isEqualToString:name]) cell.textLabel.text = name;
 }
 
@@ -132,10 +204,21 @@ static BOOL wuqin_shellxsettingsnames_pageIsVisible(UIViewController *controller
         !controller.presentedViewController;
 }
 
+static NSString *wuqin_shellxsettingsnames_scope(id controller) {
+    for (NSString *flag in @[@"isFloatMenu", @"isEditorMenu", @"isMarkMenu"])
+        if (((BOOL (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(flag))) return nil;
+    return ((BOOL (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"isActionMenu")) ?
+        WuqinShellXSettingsNamesAction : WuqinShellXSettingsNamesInitial;
+}
+
 static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controller, NSDictionary *names) {
     if (![names isKindOfClass:[NSDictionary class]] || !wuqin_shellxsettingsnames_pageIsVisible(controller) ||
         object_getClass(controller) != WuqinShellXSettingsNamesMenuClass) return;
+    NSString *scope = wuqin_shellxsettingsnames_scope(controller);
+    if (!scope) return;
+    NSArray *items = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"items"));
     NSDictionary *previous = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
+    names = wuqin_shellxsettingsnames_resolve(names, items, scope);
     objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey,
                              names, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UITableView *table = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(tableView));
@@ -143,6 +226,20 @@ static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controlle
     // Change only existing labels, preserving native items, aliases and editing state.
     for (UITableViewCell *cell in table.visibleCells)
         wuqin_shellxsettingsnames_title(controller, cell, [table indexPathForCell:cell], names, previous);
+}
+
+// SHELLX 11.3 updates items, calls saveConfig, then reloads the table while
+// its alert can still be presented. Capture the alias *now*, not on next visit.
+static void (*WuqinShellXSettingsNamesSave)(id, SEL);
+static void wuqin_shellxsettingsnames_save(id self, SEL cmd) {
+    WuqinShellXSettingsNamesSave(self, cmd);
+    if (![NSThread isMainThread] || object_getClass(self) != WuqinShellXSettingsNamesMenuClass) return;
+    NSString *scope = wuqin_shellxsettingsnames_scope(self);
+    NSDictionary *names = nil;
+    if (!scope || !wuqin_shellxsettingsnames_read(&names)) return;
+    NSArray *items = ((id (*)(id, SEL))objc_msgSend)(self, NSSelectorFromString(@"items"));
+    objc_setAssociatedObject(self, &WuqinShellXSettingsNamesPageNamesKey,
+        wuqin_shellxsettingsnames_resolve(names, items, scope), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void wuqin_shellxsettingsnames_refreshVisiblePagesWithNames(NSDictionary *names) {
@@ -226,7 +323,7 @@ static void wuqin_shellxsettingsnames_metadataCompleted(int token) {
     if (![NSThread isMainThread]) return;
     NSDictionary *names = nil;
     // Completion means only that SpringBoard's attempt returned. Keep bounded
-    // retries alive unless a valid snapshot proves action 2 changed.
+    // retries alive unless a valid read proves a slot changed.
     if (!wuqin_shellxsettingsnames_read(&names)) return;
     wuqin_shellxsettingsnames_refreshFromValidSnapshot(names);
 }
@@ -300,12 +397,18 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
     if (!WuqinShellXSettingsNamesMenuAppear) {
         Class cls = NSClassFromString(@"SSMenuOrderController");
         SEL cell = @selector(tableView:cellForRowAtIndexPath:);
+        SEL save = NSSelectorFromString(@"saveConfig");
+        for (NSString *flag in @[@"isActionMenu", @"isFloatMenu", @"isEditorMenu", @"isMarkMenu"])
+            if (!wuqin_shellxsettingsnames_signature(cls, NSSelectorFromString(flag), @encode(BOOL), 2, NULL, NULL)) return NO;
         if (wuqin_shellxsettingsnames_signature(cls, appear, "v", 3, @encode(BOOL), NULL) &&
+            wuqin_shellxsettingsnames_signature(cls, save, "v", 2, NULL, NULL) &&
             wuqin_shellxsettingsnames_signature(cls, cell, "@", 4, "@", "@") &&
             wuqin_shellxsettingsnames_signature(cls, @selector(tableView), "@", 2, NULL, NULL) &&
             wuqin_shellxsettingsnames_signature(cls, NSSelectorFromString(@"items"), "@", 2, NULL, NULL) &&
             wuqin_shellxsettingsnames_signature(cls, NSSelectorFromString(@"ss_flatIndex:"), @encode(NSInteger), 3, "@", NULL)) {
             WuqinShellXSettingsNamesMenuClass = cls;
+            if (!WuqinShellXSettingsNamesSave)
+                MSHookMessageEx(cls, save, (IMP)wuqin_shellxsettingsnames_save, (IMP *)&WuqinShellXSettingsNamesSave);
             if (!WuqinShellXSettingsNamesMenuCell)
                 MSHookMessageEx(cls, cell, (IMP)wuqin_shellxsettingsnames_cell, (IMP *)&WuqinShellXSettingsNamesMenuCell);
             if (WuqinShellXSettingsNamesMenuCell)
@@ -328,6 +431,16 @@ static void wuqin_shellxsettingsnames_registerCompletion(void) {
 void wuqin_shellxhellobridge_installSettingsNames(void) {
     if (![NSThread isMainThread] || ![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Preferences"]) return;
     wuqin_shellxsettingsnames_registerCompletion();
+    static id activeObserver;
+    if (!activeObserver)
+        activeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+            object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) {
+                for (UIViewController *menu in WuqinShellXSettingsNamesVisibleMenus.allObjects) {
+                    if (!wuqin_shellxsettingsnames_pageIsVisible(menu)) continue;
+                    wuqin_shellxsettingsnames_metadataCompleted(0);
+                    break;
+                }
+            }];
     if (wuqin_shellxsettingsnames_tryInstall()) {
         if (WuqinShellXSettingsNamesBundleObserver) {
             [[NSNotificationCenter defaultCenter] removeObserver:WuqinShellXSettingsNamesBundleObserver];

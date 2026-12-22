@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = ROOT / "scripts/names-test-include"
 MODES = (
-    "snapshot", "preferences", "springboard", "other", "off-main",
+    "snapshot", "preferences", "springboard", "other", "off-main", "alias-follow",
     "bad-list-abi", "bad-menu-abi", "bad-manager-shared-abi",
     "bad-manager-sync-abi", "nil-manager", "throw-manager", "late-class",
 )
