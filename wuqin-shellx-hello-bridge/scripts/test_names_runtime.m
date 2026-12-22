@@ -801,8 +801,11 @@ static void TestMenuSync(void) {
     WriteAliasFile();
     InstallItems(initialPage, DefaultMenuRows(@"AreaInitialMenuConfig"));
     [initialPage reloadSpecifiers];
-    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
-          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"二"],
+    // The fixture's default initial-menu rows are reversed (action 4..1).
+    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"四"] &&
+          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"三"] &&
+          [initialPage.tableView.visibleCells[2].textLabel.text isEqual:@"二"] &&
+          [initialPage.tableView.visibleCells[3].textLabel.text isEqual:@"一"],
           "restoring the initial menu falls back to Hello names too");
     Appear(actionPage);
     Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
@@ -827,10 +830,10 @@ static void TestMenuSync(void) {
           [actionPage.tableView.visibleCells[3].textLabel.text isEqual:@"四"],
           "restoring the only alias source returns the action page to Hello names");
     Appear(initialPage);
-    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
-          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"二"] &&
-          [initialPage.tableView.visibleCells[2].textLabel.text isEqual:@"三"] &&
-          [initialPage.tableView.visibleCells[3].textLabel.text isEqual:@"四"],
+    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"四"] &&
+          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"三"] &&
+          [initialPage.tableView.visibleCells[2].textLabel.text isEqual:@"二"] &&
+          [initialPage.tableView.visibleCells[3].textLabel.text isEqual:@"一"],
           "restoring the only alias source also returns the initial page to Hello names");
 }
 static void TestManagerGuards(void) {
