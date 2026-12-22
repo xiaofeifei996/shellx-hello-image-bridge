@@ -343,7 +343,13 @@ static void ConfigureOldAliases(void) {
                            @"customName": [NSString stringWithFormat:@"别名%lu", (unsigned long)i] }];
     }
     PreferencesDomain[@"AreaActionMenuConfig"] = [[rows reverseObjectEnumerator] allObjects];
-    NSMutableArray *initialRows = [NSMutableArray arrayWithArray:rows];
+    NSMutableArray *initialRows = [NSMutableArray array];
+    for (NSUInteger i = 5; i >= 1; i--) {
+        BOOL enabled = (i == 3 || i == 4);
+        [initialRows addObject:@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
+                                  @"enabled": @(enabled), @"customIconPath": @"icon.png",
+                                  @"customName": [NSString stringWithFormat:@"初始%lu", (unsigned long)i] }];
+    }
     [initialRows addObject:@{ @"id": @"plugin_other.native", @"enabled": @YES, @"customName": @"其他" }];
     PreferencesDomain[@"AreaInitialMenuConfig"] = [initialRows copy];
 }
@@ -369,24 +375,25 @@ static void CheckActionBar(FixtureWindow *area, NSArray *expected) {
         Check([area.actionStack.arrangedSubviews[i].titleLabel.text isEqual:expected[i]],
               "action bar follows the per-action rule");
 }
-static void CheckInitialBarHidden(FixtureWindow *area) {
+static void CheckInitialBar(FixtureWindow *area, NSDictionary<NSString *, NSString *> *expected) {
     Check(area.initialBottomBar.arrangedSubviews.count > 0, "initial bar retains native controls");
     NSUInteger helloCount = 0;
-    NSUInteger hiddenHelloCount = 0;
     NSUInteger enabledActionCount = 0;
     for (UIControl *control in area.actionStack.arrangedSubviews)
         if (WuqinHelloActionIdentifier(control.fixtureIdentifier)) enabledActionCount++;
     for (UIControl *control in area.initialBottomBar.arrangedSubviews) {
         if (WuqinHelloActionIdentifier(control.fixtureIdentifier)) {
             helloCount++;
-            if (control.hidden) hiddenHelloCount++;
-            Check(control.hidden, "Hello action is hidden from initial bar");
+            Check(!control.hidden, "Hello action is restored and visible in the initial bar");
+            NSString *title = expected[control.fixtureIdentifier];
+            Check(title != nil && [control.titleLabel.text isEqual:title],
+                  "initial bar shows the same name as the action menu");
         } else {
             Check(!control.hidden, "unrelated initial control remains visible");
         }
     }
-    Check(helloCount > 0 && helloCount == enabledActionCount && hiddenHelloCount == helloCount,
-          "all enabled Hello actions are hidden from initial bar while other controls remain");
+    Check(helloCount > 0 && helloCount == enabledActionCount,
+          "both bars keep all enabled Hello actions visible");
 }
 static void CheckLabels(FixturePage *page) {
     Check([page.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"], "action1 shows its SHELLX alias by default");
@@ -571,29 +578,29 @@ static void TestSpringBoard(void) {
     // Only action.3 and action.4 are enabled. AreaActionMenuConfig order is 1..5
     // (enabled 3 then 4); AreaInitialMenuConfig order is 5..1 (enabled 4 then 3).
     CheckActionBar(area, @[@"别名3", @"别名4"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(3): @"别名3", Hello(4): @"别名4" });
     // Hello renames only action 4. Only action 4 switches to the new Hello name.
     Write(@[Row(1, @"一"), Row(2, @"二"), Row(3, @"三"), Row(4, @"纠错润色")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"别名3", @"纠错润色"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(3): @"别名3", Hello(4): @"纠错润色" });
     // SHELLX then edits action 3's alias; action 4 keeps Hello's newer name.
     SetAlias(@"AreaActionMenuConfig", 2, @"认字");
     SetAlias(@"AreaInitialMenuConfig", 2, @"认字");
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"认字", @"纠错润色"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(3): @"认字", Hello(4): @"纠错润色" });
     // Hello renames action 3. Action 3 follows Hello again, action 4 stays as it was.
     Write(@[Row(1, @"一"), Row(2, @"二"), Row(3, @"看图识字"), Row(4, @"纠错润色")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"看图识字", @"纠错润色"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(3): @"看图识字", Hello(4): @"纠错润色" });
     // A Hello change on an action that is not enabled in SHELLX does not disturb the others.
     Write(@[Row(1, @"你一"), Row(2, @"二"), Row(3, @"看图识字"), Row(4, @"纠错润色")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"看图识字", @"纠错润色"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(3): @"看图识字", Hello(4): @"纠错润色" });
     Check(PreferencesDomain[@"AreaActionMenuConfig"][0][@"customName"] != nil &&
           PreferencesDomain[@"AreaActionMenuConfig"][1][@"customName"] != nil,
           "user aliases and enabled state are never rewritten");
@@ -628,26 +635,26 @@ static void TestPerAction(void) {
     Write(@[Row(1, @"看一"), Row(2, @"看二"), Row(3, @"看三"), Row(4, @"看四")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"别1", @"别2", @"别3", @"别4"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"别1", Hello(2): @"别2", Hello(3): @"别3", Hello(4): @"别4" });
     Check([StateDomain[@"com.wuqin.shellxhellobridge.namestate"][@"action-menu"] isKindOfClass:[NSDictionary class]],
           "SpringBoard action menu uses the shared action-menu state scope");
     // Hello changes action 2 only: only action 2 shows the new Hello name.
     Write(@[Row(1, @"看一"), Row(2, @"新二"), Row(3, @"看三"), Row(4, @"看四")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"别1", @"新二", @"别3", @"别4"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"别1", Hello(2): @"新二", Hello(3): @"别3", Hello(4): @"别4" });
     // SHELLX edits action 1's alias: action 1 shows the new alias, action 2 stays Hello.
     SetAlias(@"AreaActionMenuConfig", 0, @"新别1");
     SetAlias(@"AreaInitialMenuConfig", 0, @"新别1");
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"新别1", @"新二", @"别3", @"别4"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"别3", Hello(4): @"别4" });
     // Hello changes action 4: action 4 follows Hello; everything else is untouched.
     Write(@[Row(1, @"看一"), Row(2, @"新二"), Row(3, @"看三"), Row(4, @"新四")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"新别1", @"新二", @"别3", @"新四"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"别3", Hello(4): @"新四" });
     // SHELLX edits action 2's alias to the same visible name as Hello: alias wins again.
     SetAlias(@"AreaActionMenuConfig", 1, @"新二");
     SetAlias(@"AreaInitialMenuConfig", 1, @"新二");
@@ -660,18 +667,18 @@ static void TestPerAction(void) {
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"新四" });
     // No alias is ever written back by the adapter.
     Check([PreferencesDomain[@"AreaActionMenuConfig"][0][@"customName"] isEqual:@"新别1"] &&
           [PreferencesDomain[@"AreaActionMenuConfig"][2][@"customName"] isEqual:@""] &&
           [PreferencesDomain[@"AreaInitialMenuConfig"][3][@"customName"] isEqual:@"别4"],
           "SHELLX aliases are only read, never rewritten");
-    // The initial menu is hidden; its alias must never leak into the action bar.
+    // The initial menu's own alias must not override the action-menu name.
     SetAlias(@"AreaInitialMenuConfig", 3, @"初始专属");
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"新四" });
     // A temporarily unreadable alias plist is not the same as cleared aliases.
     [[NSFileManager defaultManager] removeItemAtPath:AliasPath error:NULL];
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
@@ -679,7 +686,7 @@ static void TestPerAction(void) {
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    CheckInitialBarHidden(area);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"新四" });
 }
 static void TestManagerGuards(void) {
     Host = @"com.apple.springboard"; ConfigureOldAliases(); RegisterManager();

@@ -105,10 +105,6 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
     }
     // Unknown layout: leave every native title and control alone rather than guessing.
     if (labels.count != ids.count || controls.count != ids.count || bars.count != ids.count) return;
-    for (NSUInteger i = 0; i < ids.count; i++) {
-        if (WuqinHelloActionIdentifier(ids[i]) && [bars[i] unsignedIntegerValue] == 0)
-            ((UIControl *)controls[i]).hidden = YES;
-    }
     NSDictionary *names = nil;
     if (!wuqin_shellxsettingsnames_read(&names)) return;
     NSDictionary<NSString *, NSString *> *actionAliases = nil;
@@ -117,7 +113,9 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
         names, actionAliases, wuqin_shellxsettingsnames_sharedScope(), aliasesAvailable);
     for (NSUInteger i = 0; i < ids.count; i++) {
         NSString *candidate = ids[i];
-        if (!WuqinHelloActionIdentifier(candidate) || [bars[i] unsignedIntegerValue] != 1) continue;
+        if (!WuqinHelloActionIdentifier(candidate)) continue;
+        // Both the initial bottom bar and the selected-area action menu stay
+        // visible and show the same name resolved from AreaActionMenuConfig.
         UIControl *control = controls[i];
         control.hidden = NO;
         NSString *title = actionNames[candidate];

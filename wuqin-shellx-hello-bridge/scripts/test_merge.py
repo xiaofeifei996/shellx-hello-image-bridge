@@ -163,11 +163,12 @@ check('BOOL wuqin_shellxsettingsnames_aliases(NSString *scope' in SETTINGS_NAMES
       'if (!aliasesAvailable && !record)' in SETTINGS_NAMES and
       'BOOL aliasChanged = aliasesAvailable && record &&' in SETTINGS_NAMES,
       'resolver preserves the last valid alias when the plist is unavailable')
-check('WuqinHelloActionIdentifier(ids[i])' in MENU_REFRESH and
-      '[bars[i] unsignedIntegerValue] == 0' in MENU_REFRESH and
-      '((UIControl *)controls[i]).hidden = YES' in MENU_REFRESH and
-      '[bars[i] unsignedIntegerValue] != 1' in MENU_REFRESH,
-      'hide Hello actions from the initial bar but retain action-bar names')
+check('WuqinHelloActionIdentifier(candidate)' in MENU_REFRESH and
+      'control.hidden = NO' in MENU_REFRESH and
+      '.hidden = YES' not in MENU_REFRESH and
+      '[bars[i] unsignedIntegerValue] != 1' not in MENU_REFRESH and
+      'Both the initial bottom bar and the selected-area action menu stay' in MENU_REFRESH,
+      'restore Hello actions in the initial bar and apply shared action-menu names to both bars')
 check(SETTINGS_NAMES.count('com.wuqin.shellxhellobridge.namestate') == 1 and
       'CFPreferencesSetAppValue' in SETTINGS_NAMES and 'CFPreferencesCopyAppValue' in SETTINGS_NAMES and
       'writeToFile' not in SETTINGS_NAMES,
