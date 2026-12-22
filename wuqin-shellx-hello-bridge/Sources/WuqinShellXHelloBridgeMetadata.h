@@ -26,15 +26,4 @@ static inline NSString *WuqinHelloRowIdentifier(id rowID) {
 // Bounded read-only snapshot, also used by SpringBoard after native sync.
 BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output);
 
-// The four Hello actions are tracked one by one. A SHELLX alias wins by default,
-// until Hello changes that action's own name; then only that action shows the
-// newer Hello name. Both processes share this decision; SHELLX and Hello
-// preferences are only read, never written. The adapter's own small state file
-// remembers only the last Hello names and each page's last alias/winner.
-NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_aliases(NSString *scope);
-NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(
-    NSDictionary<NSString *, NSString *> *hello,
-    NSDictionary<NSString *, NSString *> *aliases,
-    NSString *scope);
-
 #endif

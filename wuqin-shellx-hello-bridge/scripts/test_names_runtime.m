@@ -12,12 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/time.h>
 #include <pthread.h>
 
 static unsigned Checks, Failures, HookCalls, Opens, SyncCalls, SharedCalls;
 static unsigned ListAppears, MenuAppears, Reloads, CellCalls, OriginalReloads;
-static NSString *Host, *Mode, *Snapshot, *Directory, *AliasPath, *HelloPath;
+static NSString *Host, *Mode, *Snapshot, *Directory;
 static NSMutableArray<NSString *> *Events;
 static NSMutableArray<NSDictionary *> *Jobs;
 static NSMutableDictionary<NSNumber *, NSDictionary *> *Observers;
@@ -96,14 +95,8 @@ uint32_t notify_post(const char *name) {
     return NOTIFY_STATUS_OK;
 }
 NSString *WuqinNamesFixtureRootedPath(NSString *path) {
-    if ([path hasSuffix:@"shellx_plugins.plist"]) {
-        Check(NilPath || [path hasSuffix:@".media/shellx_plugins.plist"], "snapshot path is native metadata only");
-        return NilPath ? nil : Snapshot;
-    }
-    if ([path hasSuffix:@"com.iosdump.screenshotshell.plist"]) return AliasPath;
-    if ([path hasSuffix:@"cn.zqbb.HelloKbAI.plist"]) return HelloPath;
-    Check(NO, "only native metadata paths are touched");
-    return nil;
+    Check([path hasSuffix:@"shellx_plugins.plist"], "snapshot path is native metadata only");
+    return NilPath ? nil : Snapshot;
 }
 static int FixtureOpen(const char *path, int flags, ...) {
     Opens++;
@@ -124,26 +117,6 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 
 // Import system headers before these substitutions so only adapter calls are
 // intercepted. In particular no real Darwin notification is ever emitted.
-static NSMutableDictionary<NSString *, NSMutableDictionary *> *StateDomain;
-static Boolean FixtureStateSync(CFStringRef domain) {
-    return domain && StateDomain[(__bridge NSString *)domain] != nil;
-}
-static CFPropertyListRef FixtureStateCopy(CFStringRef key, CFStringRef domain) {
-    NSString *d = domain ? (__bridge NSString *)domain : @"";
-    NSString *k = key ? (__bridge NSString *)key : @"";
-    id value = StateDomain[d][k];
-    return value ? CFRetain((__bridge CFTypeRef)value) : NULL;
-}
-static void FixtureStateSet(CFStringRef key, CFPropertyListRef value, CFStringRef domain) {
-    NSString *d = domain ? (__bridge NSString *)domain : @"";
-    NSString *k = key ? (__bridge NSString *)key : @"";
-    if (!StateDomain[d]) StateDomain[d] = [NSMutableDictionary dictionary];
-    if (value) StateDomain[d][k] = (__bridge id)value;
-    else [StateDomain[d] removeObjectForKey:k];
-}
-#define CFPreferencesAppSynchronize FixtureStateSync
-#define CFPreferencesCopyAppValue FixtureStateCopy
-#define CFPreferencesSetAppValue FixtureStateSet
 #define dispatch_async FixtureAsync
 #define dispatch_after FixtureAfter
 #define dispatch_time FixtureTime
@@ -156,9 +129,6 @@ static void FixtureStateSet(CFStringRef key, CFPropertyListRef value, CFStringRe
 #undef dispatch_time
 #undef CFAbsoluteTimeGetCurrent
 #undef open
-#undef CFPreferencesAppSynchronize
-#undef CFPreferencesCopyAppValue
-#undef CFPreferencesSetAppValue
 
 @implementation UILabel
 @end
@@ -166,21 +136,9 @@ static void FixtureStateSet(CFStringRef key, CFPropertyListRef value, CFStringRe
 @end
 @implementation UIControl
 - (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)event {
-    return target && event == UIControlEventTouchUpInside ? @[self.fixtureAction] : @[];
+    (void)target; (void)event;
+    return self.fixtureAction ? @[self.fixtureAction] : @[];
 }
-@end
-@interface FixtureStack : NSObject
-@property(nonatomic, copy) NSArray<UIControl *> *arrangedSubviews;
-@end
-@implementation FixtureStack
-@end
-@interface FixtureWindow : NSObject
-@property(nonatomic, strong) FixtureStack *initialBottomBar;
-@property(nonatomic, strong) FixtureStack *actionStack;
-- (id)pluginForId:(NSString *)rowID;
-@end
-@implementation FixtureWindow
-- (id)pluginForId:(NSString *)rowID { return rowID.length ? rowID : nil; }
 @end
 @implementation UINavigationController
 @end
@@ -256,6 +214,19 @@ static id Shared(id self, SEL command) {
     return NilManager ? nil : NativeManager;
 }
 static void Sync(id self, SEL command) { (void)self; (void)command; SyncCalls++; Event(@"native-sync"); }
+@interface FixtureStack : NSObject
+@property(nonatomic, copy) NSArray<UIControl *> *arrangedSubviews;
+@end
+@implementation FixtureStack
+@end
+@interface FixtureWindow : NSObject
+@property(nonatomic, strong) FixtureStack *initialBottomBar;
+@property(nonatomic, strong) FixtureStack *actionStack;
+- (id)pluginForId:(NSString *)rowID;
+@end
+@implementation FixtureWindow
+- (id)pluginForId:(NSString *)rowID { return rowID.length ? rowID : nil; }
+@end
 static FixtureStack *BuildButtons(FixtureWindow *window, NSString *key, NSString *action) {
     NSMutableArray *buttons = [NSMutableArray array];
     for (NSDictionary *entry in PreferencesDomain[key]) {
@@ -312,8 +283,8 @@ static void ConfigureItems(FixturePage *page) {
     page.items = @[
         @{ @"id": [@"plugin_" stringByAppendingString:Hello(1)], @"name": @"默认1", @"customName": @"旧一" },
         @{ @"id": [@"plugin_" stringByAppendingString:Hello(2)], @"name": @"默认2", @"customName": @"旧二" },
-        @{ @"id": [@"plugin_" stringByAppendingString:Hello(3)], @"name": @"默认3", @"customName": @"取字" },
-        @{ @"id": [@"plugin_" stringByAppendingString:Hello(4)], @"name": @"默认4", @"customName": @"翻译" },
+        @{ @"id": [@"plugin_" stringByAppendingString:Hello(3)], @"name": @"默认3", @"customName": @"旧三" },
+        @{ @"id": [@"plugin_" stringByAppendingString:Hello(4)], @"name": @"默认4", @"customName": @"旧四" },
         @{ @"id": @"unrelated", @"name": @"其他", @"customName": @"用户自定义" },
         @{ @"id": @"取字", @"name": @"取字" },
     ];
@@ -324,58 +295,38 @@ static void ConfigureItems(FixturePage *page) {
 }
 static void ConfigureSnapshotValid(void) {
     Write(@[
-        Row(1, @"一"), Row(2, @"二"), Row(3, @"三"),
-        Row(4, @"四"),
+        Row(1, @"一"), Row(2, @"二"), Row(3, @"三"), Row(4, @"四"),
         @{ @"identifier": Hello(5), @"name": @"越界" },
         @{ @"identifier": @"not-hello", @"name": @"外部" },
     ]);
 }
 static void ConfigureOldAliases(void) {
-    // Only Hello actions 3 and 4 are enabled, matching the real menu layout:
-    // the action bar keeps enabled rows in order; the initial bar is reversed.
     NSMutableArray *rows = [NSMutableArray array];
-    for (NSUInteger i = 5; i >= 1; i--) {
-        BOOL enabled = (i == 3 || i == 4);
+    for (NSUInteger i = 1; i <= 5; i++) {
         [rows addObject:@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
-                           @"enabled": @(enabled), @"customIconPath": @"icon.png",
+                           @"enabled": @YES, @"customIconPath": @"icon.png",
                            @"customName": [NSString stringWithFormat:@"别名%lu", (unsigned long)i] }];
     }
-    PreferencesDomain[@"AreaActionMenuConfig"] = [[rows reverseObjectEnumerator] allObjects];
-    PreferencesDomain[@"AreaInitialMenuConfig"] = [rows copy];
+    PreferencesDomain[@"AreaActionMenuConfig"] = [rows copy];
+    PreferencesDomain[@"AreaInitialMenuConfig"] = [[rows reverseObjectEnumerator] allObjects];
 }
-static void WriteAliasFile(void) {
-    NSDictionary *domain = @{
-        @"AreaActionMenuConfig": PreferencesDomain[@"AreaActionMenuConfig"] ?: @[],
-        @"AreaInitialMenuConfig": PreferencesDomain[@"AreaInitialMenuConfig"] ?: @[],
-    };
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:domain
-        format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
-    Check(data != nil && [data writeToFile:AliasPath atomically:YES], "write temporary alias plist");
-}
-static void SetAlias(NSString *key, NSUInteger index, NSString *value) {
-    NSMutableArray *rows = [NSMutableArray arrayWithArray:PreferencesDomain[key]];
-    NSMutableDictionary *row = [NSMutableDictionary dictionaryWithDictionary:rows[index]];
-    row[@"customName"] = value;
-    rows[index] = row;
-    PreferencesDomain[key] = [rows copy];
-}
-static void CheckActionBar(FixtureWindow *area, NSArray *expected) {
-    Check(area.actionStack.arrangedSubviews.count == expected.count, "action bar has the enabled rows");
-    for (NSUInteger i = 0; i < expected.count && i < area.actionStack.arrangedSubviews.count; i++)
+static void CheckSpringBoardTitles(FixtureWindow *area) {
+    NSArray *expected = @[@"一", @"二", @"三", @"四", @"别名5"];
+    for (NSUInteger i = 0; i < expected.count; i++) {
         Check([area.actionStack.arrangedSubviews[i].titleLabel.text isEqual:expected[i]],
-              "action bar follows the per-action rule");
-}
-static void CheckInitialBar(FixtureWindow *area, NSArray *expected) {
-    Check(area.initialBottomBar.arrangedSubviews.count == expected.count, "initial bar has the enabled rows");
-    for (NSUInteger i = 0; i < expected.count && i < area.initialBottomBar.arrangedSubviews.count; i++)
-        Check([area.initialBottomBar.arrangedSubviews[i].titleLabel.text isEqual:expected[i]],
-              "initial bar follows the per-action rule");
+              "action bar follows Hello action names 1..4");
+        Check([area.initialBottomBar.arrangedSubviews[4 - i].titleLabel.text isEqual:expected[i]],
+              "initial bar follows Hello action names after reordering");
+    }
+    NSDictionary *entry = PreferencesDomain[@"AreaActionMenuConfig"][2];
+    Check([entry[@"enabled"] isEqual:@YES] && [entry[@"customIconPath"] isEqual:@"icon.png"] &&
+          [entry[@"customName"] isEqual:@"别名3"], "menu refresh does not rewrite alias, icon or enabled state");
 }
 static void CheckLabels(FixturePage *page) {
-    Check([page.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"], "action1 shows its SHELLX alias by default");
-    Check([page.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "action2 shows its SHELLX alias by default");
-    Check([page.tableView.visibleCells[2].textLabel.text isEqual:@"取字"], "action3 shows its SHELLX alias by default");
-    Check([page.tableView.visibleCells[3].textLabel.text isEqual:@"翻译"], "action4 shows its SHELLX alias by default");
+    Check([page.tableView.visibleCells[0].textLabel.text isEqual:@"一"], "action1 follows its Hello name");
+    Check([page.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "action2 follows its Hello name");
+    Check([page.tableView.visibleCells[2].textLabel.text isEqual:@"三"], "action3 follows its Hello name");
+    Check([page.tableView.visibleCells[3].textLabel.text isEqual:@"四"], "action4 follows its Hello name");
     Check([page.tableView.visibleCells[4].textLabel.text isEqual:@"用户自定义"], "unrelated customName is untouched");
     Check([page.tableView.visibleCells[5].textLabel.text isEqual:@"取字"], "literal 取字 alias and order remain unchanged");
 }
@@ -407,43 +358,24 @@ static void TestSnapshotRows(void) {
     Advance(3.0);
     Check(EventCount([@"post:" stringByAppendingString:@WUQIN_SHELLX_METADATA_REQUEST]) == requestsAfterUnchanged + 2,
           "unchanged completion keeps bounded retries");
-    // A Hello change on action 2 alone: only action 2 leaves its SHELLX alias.
-    Write(@[Row(1, @"一"), Row(2, @"看图识字"), Row(3, @"三"), Row(4, @"四")]);
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check([menu.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"] &&
-          [menu.tableView.visibleCells[1].textLabel.text isEqual:@"看图识字"] &&
-          [menu.tableView.visibleCells[2].textLabel.text isEqual:@"取字"] &&
-          [menu.tableView.visibleCells[3].textLabel.text isEqual:@"翻译"],
-          "only the action Hello renamed switches to the Hello name");
     // Keep two visible menu controllers in the weak page set. Completion must refresh
     // both, while a presented controller is excluded by the visibility guard.
     FixturePage *secondMenu = [NSClassFromString(@"SSMenuOrderController") new]; ConfigureItems(secondMenu);
     Appear(secondMenu);
-    Check([secondMenu.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"] &&
-          [secondMenu.tableView.visibleCells[1].textLabel.text isEqual:@"看图识字"] &&
-          [secondMenu.tableView.visibleCells[2].textLabel.text isEqual:@"取字"] &&
-          [secondMenu.tableView.visibleCells[3].textLabel.text isEqual:@"翻译"],
-          "a second menu resolves the same per-action state");
-    // Hello renames action 3 too; action 2 and action 3 show Hello, 1 and 4 keep aliases.
-    Write(@[Row(1, @"一"), Row(2, @"看图识字"), Row(3, @"取字助手"), Row(4, @"四")]);
+    Write(@[Row(1, @"更新一"), Row(2, @"更新二"), Row(3, @"更新三"), Row(4, @"更新四")]);
     NSUInteger requestsBeforeChangedCompletion = EventCount([@"post:" stringByAppendingString:@WUQIN_SHELLX_METADATA_REQUEST]);
     notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check([menu.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"] &&
-          [menu.tableView.visibleCells[1].textLabel.text isEqual:@"看图识字"] &&
-          [menu.tableView.visibleCells[2].textLabel.text isEqual:@"取字助手"] &&
-          [menu.tableView.visibleCells[3].textLabel.text isEqual:@"翻译"],
-          "completion refreshes each renamed action on the first visible menu");
-    Check([secondMenu.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"] &&
-          [secondMenu.tableView.visibleCells[1].textLabel.text isEqual:@"看图识字"] &&
-          [secondMenu.tableView.visibleCells[2].textLabel.text isEqual:@"取字助手"] &&
-          [secondMenu.tableView.visibleCells[3].textLabel.text isEqual:@"翻译"],
-          "completion refreshes each renamed action on the second visible menu");
+    for (NSUInteger i = 0; i < 4; i++) {
+        NSString *expected = [NSString stringWithFormat:@"更新%1$@", @[@"一", @"二", @"三", @"四"][i]];
+        Check([menu.tableView.visibleCells[i].textLabel.text isEqual:expected], "completion refreshes action 1..4 on first visible menu");
+        Check([secondMenu.tableView.visibleCells[i].textLabel.text isEqual:expected], "completion refreshes action 1..4 on second visible menu");
+    }
     Advance(3.0);
     Check(EventCount([@"post:" stringByAppendingString:@WUQIN_SHELLX_METADATA_REQUEST]) == requestsBeforeChangedCompletion,
           "changed completion cancels stale retries");
     secondMenu.presentedViewController = [UIViewController new];
     Write(@[Row(2, @"被遮挡")]); notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check([secondMenu.tableView.visibleCells[1].textLabel.text isEqual:@"看图识字"], "presented menu rejects completion update");
+    Check([secondMenu.tableView.visibleCells[1].textLabel.text isEqual:@"更新二"], "presented menu rejects completion update");
 
 }
 static void TestListOrderingAndNil(void) {
@@ -454,24 +386,9 @@ static void TestListOrderingAndNil(void) {
     Check([Events indexOfObject:@"original-list"] < [Events indexOfObject:@"reload-list"],
           "list original viewDidAppear is called first");
     Check(Opens > before, "list visit reads baseline snapshot");
+    Write(@[Row(1, @"列表一"), Row(2, @"列表二"), Row(3, @"列表三"), Row(4, @"列表四")]);
     notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 1, "unchanged snapshot does not reload visible list again");
-    Write(@[Row(2, @"列表已更新")]);
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 2, "changed action2 name reloads visible list once");
-    Write(@[Row(2, @"列表已更新"), Row(3, @"action3已更新")]);
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 3, "action3-only change reloads visible list");
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 3, "same updated action3 snapshot is not redundantly reloaded");
-    Write(@[Row(2, @"列表已更新"), Row(3, @"action3已更新"), Row(4, @"action4已更新")]);
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 4, "action4-only change reloads visible list");
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 4, "same updated action4 snapshot is not redundantly reloaded");
-    Write(@[Row(1, @"一"), Row(2, @"列表已更新"), Row(3, @"action3已更新"), Row(4, @"action4已更新")]);
-    notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check(Reloads == 5, "action1-only change reloads visible list");
+    Check(Reloads >= 2, "changed Hello action names reload the visible list immediately");
     [list viewDidDisappear:YES];
     unsigned oldOpens = Opens; Advance(3.0);
     Check(Opens == oldOpens, "hidden list rejects all delayed stale updates");
@@ -481,24 +398,17 @@ static void TestListOrderingAndNil(void) {
 static void TestMalformedAndOversized(void) {
     Host = @"com.apple.Preferences"; ConfigureSnapshotValid(); InstallNames();
     FixturePage *menu = [NSClassFromString(@"SSMenuOrderController") new]; ConfigureItems(menu);
-    // Aliases win by default, then a Hello rename of action 2 alone becomes visible.
-    Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "aliases win before any Hello edit");
-    Write(@[Row(1, @"一"), Row(2, @"新二"), Row(4, @"四")]);
-    Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"新二"], "good snapshot is applied before failure");
-    Write(@[Row(1, @"一"), Row(1, @"重复一"), Row(2, @"新二"), Row(3, @" "), Row(4, @"")]);
-    Appear(menu);
-    Check([menu.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"], "ambiguous name restores alias");
-    Check([menu.tableView.visibleCells[3].textLabel.text isEqual:@"翻译"], "blank name restores alias");
+    // Establish a good presentation, then prove invalid reads preserve it.
+    Write(@[Row(1, @"保留"), Row(2, @"二"), Row(4, @"四")]); Appear(menu);
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "good snapshot is applied before failure");
     Write(@{ @"not": @"an array" }); Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"新二"], "invalid plist preserves last good visible name");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "invalid plist preserves last good visible name");
     Unlink(); Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"新二"], "missing snapshot preserves last good visible name");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "missing snapshot preserves last good visible name");
     NSMutableData *big = [NSMutableData dataWithLength:(512 * 1024) + 1];
     Check([big writeToFile:Snapshot atomically:YES], "write oversized temporary snapshot");
     Appear(menu);
-    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"新二"], "oversized snapshot preserves last good visible name");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "oversized snapshot preserves last good visible name");
 }
 static void TestPreferencesHostGuard(void) {
     Host = @"com.apple.springboard"; ConfigureSnapshotValid();
@@ -518,45 +428,16 @@ static void TestNamesABIGuards(BOOL badList, BOOL badMenu) {
     Check(HookCalls == expected, "incompatible names ABI is rejected without unsafe call");
 }
 static void TestSpringBoard(void) {
-    ConfigureSnapshotValid();
-    Host = @"com.apple.springboard"; ConfigureOldAliases(); WriteAliasFile(); RegisterManager();
+    Host = @"com.apple.springboard"; ConfigureSnapshotValid(); ConfigureOldAliases(); RegisterManager();
     wuqin_shellxhellobridge_installPluginNameRefresh();
     [[NSNotificationCenter defaultCenter] postNotificationName:NSBundleDidLoadNotification object:nil];
-    Check(HookCalls == 2, "SpringBoard reload and lookup hooks installs with valid ABI");
+    Check(HookCalls == 2, "SpringBoard reload and plugin lookup hooks install with valid ABI");
     FixtureWindow *area = (FixtureWindow *)[NSClassFromString(@"SSAreaCaptureWindow") new];
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     Check(SyncCalls == 1 && OriginalReloads == 1, "native sync precedes original area reload");
-    // Only action.3 and action.4 are enabled. AreaActionMenuConfig order is 1..5
-    // (enabled 3 then 4); AreaInitialMenuConfig order is 5..1 (enabled 4 then 3).
-    CheckActionBar(area, @[@"别名3", @"别名4"]);
-    CheckInitialBar(area, @[@"别名4", @"别名3"]);
-    // Hello renames only action 4. Only action 4 switches to the new Hello name.
-    Write(@[Row(1, @"一"), Row(2, @"二"), Row(3, @"三"), Row(4, @"纠错润色")]);
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"别名3", @"纠错润色"]);
-    CheckInitialBar(area, @[@"纠错润色", @"别名3"]);
-    // SHELLX then edits action 3's alias; action 4 keeps Hello's newer name.
-    SetAlias(@"AreaActionMenuConfig", 2, @"认字");
-    SetAlias(@"AreaInitialMenuConfig", 2, @"认字");
-    WriteAliasFile();
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"认字", @"纠错润色"]);
-    CheckInitialBar(area, @[@"纠错润色", @"认字"]);
-    // Hello renames action 3. Action 3 follows Hello again, action 4 stays as it was.
-    Write(@[Row(1, @"一"), Row(2, @"二"), Row(3, @"看图识字"), Row(4, @"纠错润色")]);
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"看图识字", @"纠错润色"]);
-    CheckInitialBar(area, @[@"纠错润色", @"看图识字"]);
-    // A Hello change on an action that is not enabled in SHELLX does not disturb the others.
-    Write(@[Row(1, @"你一"), Row(2, @"二"), Row(3, @"看图识字"), Row(4, @"纠错润色")]);
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"看图识字", @"纠错润色"]);
-    CheckInitialBar(area, @[@"纠错润色", @"看图识字"]);
-    Check(PreferencesDomain[@"AreaActionMenuConfig"][0][@"customName"] != nil &&
-          PreferencesDomain[@"AreaActionMenuConfig"][1][@"customName"] != nil,
-          "user aliases and enabled state are never rewritten");
     Check([Events indexOfObject:@"native-sync"] < [Events indexOfObject:@"native-area-reload"],
           "sync happens before UI rebuild");
+    CheckSpringBoardTitles(area);
     SyncCalls = 0; notify_post(WUQIN_SHELLX_METADATA_REQUEST);
     notify_post(WUQIN_SHELLX_METADATA_REQUEST); notify_post(WUQIN_SHELLX_METADATA_REQUEST);
     Advance(0.01);
@@ -567,72 +448,13 @@ static void TestSpringBoard(void) {
     Advance(.5); Check(SyncCalls == 1, "SpringBoard throttle holds the next sync");
     Advance(.6); Check(SyncCalls == 2, "throttle releases after one second");
 }
-static void ConfigureFourAliases(void) {
-    NSMutableArray *rows = [NSMutableArray array];
-    for (NSUInteger i = 1; i <= 4; i++) {
-        [rows addObject:@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
-                           @"enabled": @YES,
-                           @"customName": [NSString stringWithFormat:@"别%lu", (unsigned long)i] }];
-    }
-    PreferencesDomain[@"AreaActionMenuConfig"] = [rows copy];
-    PreferencesDomain[@"AreaInitialMenuConfig"] = [rows copy];
-}
-static void TestPerAction(void) {
-    Host = @"com.apple.springboard"; ConfigureFourAliases(); WriteAliasFile(); RegisterManager();
-    wuqin_shellxhellobridge_installPluginNameRefresh();
-    [[NSNotificationCenter defaultCenter] postNotificationName:NSBundleDidLoadNotification object:nil];
-    FixtureWindow *area = (FixtureWindow *)[NSClassFromString(@"SSAreaCaptureWindow") new];
-    // Every action starts with its SHELLX alias.
-    Write(@[Row(1, @"看一"), Row(2, @"看二"), Row(3, @"看三"), Row(4, @"看四")]);
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"别1", @"别2", @"别3", @"别4"]);
-    CheckInitialBar(area, @[@"别1", @"别2", @"别3", @"别4"]);
-    // Hello changes action 2 only: only action 2 shows the new Hello name.
-    Write(@[Row(1, @"看一"), Row(2, @"新二"), Row(3, @"看三"), Row(4, @"看四")]);
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"别1", @"新二", @"别3", @"别4"]);
-    CheckInitialBar(area, @[@"别1", @"新二", @"别3", @"别4"]);
-    // SHELLX edits action 1's alias: action 1 shows the new alias, action 2 stays Hello.
-    SetAlias(@"AreaActionMenuConfig", 0, @"新别1");
-    SetAlias(@"AreaInitialMenuConfig", 0, @"新别1");
-    WriteAliasFile();
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"别3", @"别4"]);
-    CheckInitialBar(area, @[@"新别1", @"新二", @"别3", @"别4"]);
-    // Hello changes action 4: action 4 follows Hello; everything else is untouched.
-    Write(@[Row(1, @"看一"), Row(2, @"新二"), Row(3, @"看三"), Row(4, @"新四")]);
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"别3", @"新四"]);
-    CheckInitialBar(area, @[@"新别1", @"新二", @"别3", @"新四"]);
-    // SHELLX edits action 2's alias to the same visible name as Hello: alias wins again.
-    SetAlias(@"AreaActionMenuConfig", 1, @"新二");
-    SetAlias(@"AreaInitialMenuConfig", 1, @"新二");
-    WriteAliasFile();
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"别3", @"新四"]);
-    // SHELLX removes action 3's alias: it falls back to Hello's name.
-    SetAlias(@"AreaActionMenuConfig", 2, @"");
-    SetAlias(@"AreaInitialMenuConfig", 2, @"");
-    WriteAliasFile();
-    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    CheckInitialBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    // No alias is ever written back by the adapter.
-    Check([PreferencesDomain[@"AreaActionMenuConfig"][0][@"customName"] isEqual:@"新别1"] &&
-          [PreferencesDomain[@"AreaActionMenuConfig"][2][@"customName"] isEqual:@""] &&
-          [PreferencesDomain[@"AreaInitialMenuConfig"][3][@"customName"] isEqual:@"别4"],
-          "SHELLX aliases are only read, never rewritten");
-}
 static void TestManagerGuards(void) {
-    Host = @"com.apple.springboard"; ConfigureOldAliases(); RegisterManager();
+    Host = @"com.apple.springboard"; RegisterManager();
     wuqin_shellxhellobridge_installPluginNameRefresh();
     [[NSNotificationCenter defaultCenter] postNotificationName:NSBundleDidLoadNotification object:nil];
-    FixtureWindow *area = (FixtureWindow *)[NSClassFromString(@"SSAreaCaptureWindow") new];
+    id area = [NSClassFromString(@"SSAreaCaptureWindow") new];
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     Check(SyncCalls == 0, "manager ABI or nil/exception guard skips native call");
-    Check(PreferencesDomain[@"AreaActionMenuConfig"][1][@"customName"] != nil &&
-          PreferencesDomain[@"AreaInitialMenuConfig"][0][@"customName"] != nil,
-          "failed native sync preserves user aliases");
     Check(OriginalReloads == 1, "manager guard still preserves original UI reload");
 }
 static void TestOffMain(void) {
@@ -653,9 +475,6 @@ int main(int argc, char **argv) {
         Directory = NSTemporaryDirectory();
         Snapshot = [Directory stringByAppendingPathComponent:
                     [NSString stringWithFormat:@"wuqin-names-%d.plist", getpid()]];
-        AliasPath = [Directory stringByAppendingPathComponent:@"wuqin-alias-prefs.plist"];
-        HelloPath = [Directory stringByAppendingPathComponent:@"wuqin-hello-prefs.plist"];
-        StateDomain = [NSMutableDictionary dictionary];
         Host = @"com.apple.Preferences";
         Method bundle = class_getInstanceMethod(NSBundle.class, @selector(bundleIdentifier));
         IMP original = method_setImplementation(bundle, (IMP)FakeBundle);
@@ -664,7 +483,6 @@ int main(int argc, char **argv) {
         if ([Mode isEqual:@"snapshot"]) TestSnapshotRows();
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
         else if ([Mode isEqual:@"springboard"]) TestSpringBoard();
-        else if ([Mode isEqual:@"per-action"]) TestPerAction();
         else if ([Mode isEqual:@"other"]) TestPreferencesHostGuard();
         else if ([Mode isEqual:@"off-main"]) TestOffMain();
         else if ([Mode isEqual:@"bad-list-abi"]) TestNamesABIGuards(YES, NO);

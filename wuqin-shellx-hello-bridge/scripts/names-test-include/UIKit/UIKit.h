@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface UIView : NSObject
 @property(nonatomic, weak, nullable) id window;
 @end
+
 typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
     UIControlEventTouchUpInside = 1UL << 6,
 };
@@ -18,6 +19,7 @@ typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
 @property(nonatomic, strong) UILabel *titleLabel;
 - (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)event;
 @end
+
 @interface UINavigationController : NSObject
 @property(nonatomic, weak, nullable) UIViewController *topViewController;
 @end
