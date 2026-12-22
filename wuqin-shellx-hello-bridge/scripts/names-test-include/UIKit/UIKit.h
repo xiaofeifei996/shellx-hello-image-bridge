@@ -30,6 +30,20 @@ typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
 @property(nonatomic, readonly, getter=isViewLoaded) BOOL viewLoaded;
 @property(nonatomic, strong, readonly) UIView *view;
 @property(nonatomic, strong, nullable) UINavigationController *navigationController;
+- (void)presentViewController:(UIViewController *)view animated:(BOOL)animated completion:(void (^ _Nullable)(void))completion;
+@end
+
+typedef NS_ENUM(NSInteger, UIAlertControllerStyle) {
+    UIAlertControllerStyleActionSheet = 0, UIAlertControllerStyleAlert = 1,
+};
+@interface UITextField : NSObject
+@property(nonatomic, copy, nullable) NSString *text;
+@end
+@interface UIAlertController : UIViewController
+@property(nonatomic) UIAlertControllerStyle preferredStyle;
+@property(nonatomic, copy, nullable) NSString *title;
+@property(nonatomic, copy, nullable) NSString *message;
+@property(nonatomic, copy, nullable) NSArray<UITextField *> *textFields;
 @end
 
 @interface UITableViewCell : NSObject

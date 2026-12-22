@@ -128,6 +128,16 @@ check(all(f'WuqinShellXSettingsNamesAction{number}' in SETTINGS_NAMES for number
 check('wantSnapperAction%lu' in SETTINGS_NAMES and 'old[@"anchor"]' in SETTINGS_NAMES and
       'WuqinShellXSettingsNamesSave(self, cmd);' in SETTINGS_NAMES and 'st_mtime' not in SETTINGS_NAMES,
       'observe aliases at save, not by whole-file time')
+check('NSSelectorFromString(@"pendingEditItemId")' in SETTINGS_NAMES and
+      'MSHookMessageEx(cls, present,' in SETTINGS_NAMES and
+      'MSHookMessageEx(UIViewController' not in SETTINGS_NAMES,
+      'customization dialogs are matched by native selection on the menu class only')
+dialog = SETTINGS_NAMES.split('static void wuqin_shellxsettingsnames_dialog(', 1)[1].split(
+    'static void wuqin_shellxsettingsnames_applyMenuNames', 1)[0]
+check('WuqinShellXSettingsNamesPageNamesKey' in dialog and 'names[rowID]' in dialog and
+      'alert.message =' in dialog and 'field.text =' in dialog and
+      all(s not in dialog for s in ('_read(', '_resolve(', 'saveConfig', 'setObject:', 'setItems:', 'mutableCopy')),
+      'sheet and rename prompt reuse the page display map without reading or saving preferences')
 check('pluginForId:' in MENU_REFRESH and 'target == WuqinMenuRefreshWindow' in MENU_REFRESH and
       'pluginInitBtnTapped:' in MENU_REFRESH and 'pluginActionBtnTapped:' in MENU_REFRESH,
       'both bars map on binding inside the rebuilding window')

@@ -42,6 +42,9 @@ The source regression is static inspection, not Objective-C compilation or runti
 
 ## Name refresh host regression scope
 
+- `dialog-follow` simulates SHELLX 11.3 selecting a row (`pendingEditItemId`), presenting `自定义` and then `重命名`. It tests retired aliases, same-text rows, all four IDs, both menus, unrelated dialogs, and cancellation without editing the row. `bad-dialog-abi` and `bad-item-abi` check optional hook fallback.
+- Device check: set a Hello action to A, save B in SHELLX, then change Hello to C. Reopen the menu: row, `当前: C`, and initial rename field must agree. Cancel and reopen; save D and verify D on the same page. Repeat for the other menu, including a reordered row, and confirm icons, switches and other plugins are unchanged.
+
 `python3 scripts/test_names_runtime.py` requires macOS and compiles the actual SettingsNames and MenuRefresh production sources against Foundation with mock UIKit, Substrate, and Darwin notify. It uses a deterministic bounded scheduler and temporary snapshot files to cover name mapping, aliases, invalid-read last-good retention, Settings request/completion, SpringBoard main-thread/ABI/coalescing/rate-limit guards, and preservation of the original menu rebuild. It is a host fixture, not an iOS runtime or device UI test. CI saves output to `evidence/host-settings-names-runtime.txt`.
 
 ## URL regression scope

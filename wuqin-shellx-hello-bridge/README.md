@@ -15,7 +15,8 @@ SpringBoard 仍由 SHELLX 11.3 原生 `SHELLXPluginManager syncPluginsToSettings
 插件列表仍由原生 `reloadSpecifiers` 重建。菜单排序页和截图两栏仅按完整 ID 处理 action.1–4，优先读取 Hello `wantSnapperAction1..4`，以插件快照作为备用。仅覆盖显示文字，不改原生菜单、配置或动作执行。`V15-ALIAS-FIX.md` 描述的是历史版本 42。
 
 - 在 SHELLX 保存新别名时，记录这一栏、这一项当时对应的 Hello 名称。检测到该项的 Hello 名称随后变化时，旧别名不再覆盖标题；再次设置不同别名后重新生效。取消别名回到 Hello 名称。没有历史时会先保留已有别名，不能从两份静态配置推断安装前的先后。两栏各自保留原有别名，不互相复制。
-- 仅在桥接自有的 `com.wuqin.shellxhellobridge.aliasanchor` 偏好域记录别名及比对所需的名称，最多两栏各四项。不按文件时间判断。切回设置、进入排序页以及下一次截图菜单重建时检查，非后台轮询。改名弹窗仍由原生填充，可能保留原别名。
+- 仅在桥接自有的 `com.wuqin.shellxhellobridge.aliasanchor` 偏好域记录别名及比对所需的名称，最多两栏各四项。不按文件时间判断。切回设置、进入排序页以及下一次截图菜单重建时检查，非后台轮询。
+- 底部初始菜单和框选控制菜单的「自定义 → 当前」以及「修改按钮名称」初始文本，按所点动作 ID 复用该页列表显示名。只在弹出时更新，取消不保存，不清除别名或图标；动作不明、重复或界面不匹配时保留原样。
 - SHELLX 11.3 重建时关联同一窗口内的 `pluginForId:` 和插件按钮的原生点击绑定，不拼接两栏按下标猜测。接口不匹配时保留原生标题。跨进程偏好可见性与按钮行为需真机验收。
 
 包标识：`com.wuqin.shellxhellobridge`。升级目标是旧图片桥 `com.axs.shellxhellobridge`；控制元数据声明替换旧图片桥及分离启动器 `com.axs.shellxhellolauncher`。安装此合并包时，包管理器可能卸载上述旧包；本轮没有连接或操作手机。

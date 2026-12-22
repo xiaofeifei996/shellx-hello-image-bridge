@@ -211,6 +211,46 @@ static NSString *wuqin_shellxsettingsnames_scope(id controller) {
         WuqinShellXSettingsNamesAction : WuqinShellXSettingsNamesInitial;
 }
 
+// SHELLX 11.3 sets pendingEditItemId before presenting the sheet. Both the
+// sheet and rename prompt use customName ?: name, even for a retired alias.
+// Use the same per-page display name as the cell; never edit the native row.
+static void wuqin_shellxsettingsnames_dialog(id controller, UIAlertController *alert) {
+    BOOL sheet = alert.preferredStyle == UIAlertControllerStyleActionSheet && [alert.title isEqual:@"自定义"];
+    BOOL rename = alert.preferredStyle == UIAlertControllerStyleAlert && [alert.title isEqual:@"重命名"];
+    if ((!sheet && !rename) || !wuqin_shellxsettingsnames_scope(controller)) return;
+    NSString *rowID = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"pendingEditItemId"));
+    if (![rowID isKindOfClass:NSString.class]) return;
+    NSDictionary *names = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
+    NSString *display = names[rowID];
+    if (!display.length) return;
+    NSArray *items = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"items"));
+    if (![items isKindOfClass:NSArray.class]) return;
+    NSDictionary *match = nil;
+    for (id row in items) {
+        if (![row isKindOfClass:NSDictionary.class] || ![rowID isEqual:row[@"id"]]) continue;
+        if (match) return;
+        match = row;
+    }
+    NSString *native = match[@"customName"] ?: match[@"name"];
+    if (![native isKindOfClass:NSString.class] || [native isEqual:display]) return;
+    if (sheet) {
+        if ([alert.message isEqual:[@"当前: " stringByAppendingString:native]])
+            alert.message = [@"当前: " stringByAppendingString:display];
+    } else if (alert.textFields.count == 1) {
+        UITextField *field = alert.textFields.firstObject;
+        if ([field.text isEqual:native]) field.text = display;
+    }
+}
+
+static void (*WuqinShellXSettingsNamesPresent)(id, SEL, UIViewController *, BOOL, void (^)(void));
+static void wuqin_shellxsettingsnames_present(id self, SEL cmd, UIViewController *view, BOOL animated,
+                                               void (^completion)(void)) {
+    if ([NSThread isMainThread] && object_getClass(self) == WuqinShellXSettingsNamesMenuClass &&
+        [view isKindOfClass:UIAlertController.class])
+        wuqin_shellxsettingsnames_dialog(self, (UIAlertController *)view);
+    WuqinShellXSettingsNamesPresent(self, cmd, view, animated, completion);
+}
+
 static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controller, NSDictionary *names) {
     if (![names isKindOfClass:[NSDictionary class]] || !wuqin_shellxsettingsnames_pageIsVisible(controller) ||
         object_getClass(controller) != WuqinShellXSettingsNamesMenuClass) return;
@@ -413,6 +453,14 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
                 MSHookMessageEx(cls, cell, (IMP)wuqin_shellxsettingsnames_cell, (IMP *)&WuqinShellXSettingsNamesMenuCell);
             if (WuqinShellXSettingsNamesMenuCell)
                 MSHookMessageEx(cls, appear, (IMP)wuqin_shellxsettingsnames_menuAppear, (IMP *)&WuqinShellXSettingsNamesMenuAppear);
+            // Optional, class-local presentation hook. Never hook UIViewController itself.
+            SEL present = @selector(presentViewController:animated:completion:);
+            Method ui = class_getInstanceMethod(UIViewController.class, present);
+            Method menu = class_getInstanceMethod(cls, present);
+            if (WuqinShellXSettingsNamesMenuAppear && !WuqinShellXSettingsNamesPresent &&
+                wuqin_shellxsettingsnames_signature(cls, NSSelectorFromString(@"pendingEditItemId"), "@", 2, NULL, NULL) &&
+                ui && menu && !strcmp(method_getTypeEncoding(ui), method_getTypeEncoding(menu)))
+                MSHookMessageEx(cls, present, (IMP)wuqin_shellxsettingsnames_present, (IMP *)&WuqinShellXSettingsNamesPresent);
         }
     }
     return WuqinShellXSettingsNamesListAppear && WuqinShellXSettingsNamesMenuAppear;

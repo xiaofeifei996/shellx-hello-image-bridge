@@ -149,7 +149,16 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 @end
 @implementation UINavigationController
 @end
+@implementation UITextField
+@end
+@implementation UIAlertController
+@end
 @implementation UIViewController
+- (void)presentViewController:(UIViewController *)view animated:(BOOL)animated completion:(void (^)(void))completion {
+    self.presentedViewController = view;
+    Event(animated ? @"original-animated" : @"original-plain");
+    if (completion) completion();
+}
 - (BOOL)isViewLoaded { return NO; }
 - (UIView *)view { return nil; }
 @end
@@ -166,6 +175,7 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 
 @interface FixturePage : UIViewController
 @property(nonatomic) BOOL isActionMenu, isFloatMenu, isEditorMenu, isMarkMenu;
+@property(nonatomic, copy) NSString *pendingEditItemId;
 - (void)saveConfig;
 @property(nonatomic, strong) UITableView *tableView;
 @property(nonatomic, copy) NSArray *items;
@@ -317,7 +327,7 @@ static void InstallNames(void) {
     RegisterPage("SSPluginsListController", NO);
     RegisterPage("SSMenuOrderController", NO);
     wuqin_shellxhellobridge_installSettingsNames();
-    Check(HookCalls == 4, "list, menu cell, save and menu appear hooks install");
+    Check(HookCalls == 5, "list, cell, save, menu appear and menu-local presentation install");
     Check(EventCount([@"register:" stringByAppendingString:@WUQIN_SHELLX_METADATA_COMPLETED]) == 1,
           "Preferences registers completion before any request");
 }
@@ -404,7 +414,7 @@ static void TestNamesABIGuards(BOOL badList, BOOL badMenu) {
         class_addMethod(menu, @selector(tableView:cellForRowAtIndexPath:), (IMP)Sync, "v@:");
     }
     wuqin_shellxhellobridge_installSettingsNames();
-    unsigned expected = badList ? 3 : (badMenu ? 1 : 4);
+    unsigned expected = badList ? 4 : (badMenu ? 1 : 5);
     Check(HookCalls == expected, "incompatible names ABI is rejected without unsafe call");
 }
 static void WuqinFixturePlist(NSString *path, NSDictionary *dict) {
@@ -461,6 +471,89 @@ static void WuqinFixtureFollow(void) {
         Check([before[row] isEqual:@"本地"] && [after[row] isEqual:@"B"], "same rule for each full action ID");
     }
 }
+static void WuqinFixtureDialogABI(void) {
+    Host = @"com.apple.Preferences";
+    RegisterPage("SSPluginsListController", NO);
+    Class menu = RegisterPage("SSMenuOrderController", NO);
+    SEL selector = [Mode isEqual:@"bad-item-abi"] ? @selector(pendingEditItemId) :
+        @selector(presentViewController:animated:completion:);
+    Check(class_addMethod(menu, selector, (IMP)Sync, "v@:"), "supply incompatible optional interface");
+    wuqin_shellxhellobridge_installSettingsNames();
+    Check(HookCalls == 4 && !WuqinShellXSettingsNamesPresent && WuqinShellXSettingsNamesMenuAppear,
+          "unsupported dialog skips only the extra presentation hook");
+}
+
+static void WuqinFixtureDialogs(FixturePage *page, NSString *native, NSString *expected) {
+    unsigned reads = Opens;
+    NSUInteger saves = EventCount(@"original-save"), animations = EventCount(@"original-animated");
+    NSArray *items = page.items;
+    __block unsigned completed = 0;
+    UIAlertController *sheet = [UIAlertController new];
+    sheet.preferredStyle = UIAlertControllerStyleActionSheet;
+    sheet.title = @"自定义"; sheet.message = [@"当前: " stringByAppendingString:native];
+    [page presentViewController:sheet animated:YES completion:^{ completed++; }];
+    Check(page.presentedViewController == sheet && [sheet.message isEqual:[@"当前: " stringByAppendingString:expected]],
+          "sheet uses selected row display name, not another row sharing its alias");
+    page.presentedViewController = nil;
+    UIAlertController *prompt = [UIAlertController new];
+    prompt.title = @"重命名"; prompt.preferredStyle = UIAlertControllerStyleAlert;
+    UITextField *field = [UITextField new]; field.text = native; prompt.textFields = @[field];
+    [page presentViewController:prompt animated:YES completion:^{ completed++; }];
+    Check(page.presentedViewController == prompt && [field.text isEqual:expected], "rename prefill agrees with sheet");
+    page.presentedViewController = nil; // cancel
+    Check(completed == 2 && EventCount(@"original-animated") == animations + 2, "forward each presentation once");
+    Check(page.items == items && Opens == reads && EventCount(@"original-save") == saves,
+          "present/cancel has no preference IO or item replacement");
+}
+
+static void WuqinFixtureDialogFollow(void) {
+    Host = @"com.apple.Preferences"; InstallNames();
+    wuqin_shellxhellobridge_installSettingsNames();
+    Check(HookCalls == 5, "repeated installation does not stack presentation hooks");
+    Write(@[Row(4, @"旧快照")]);
+    for (NSNumber *action in @[@YES, @NO]) {
+        FixturePage *menu = [NSClassFromString(@"SSMenuOrderController") new];
+        menu.isActionMenu = action.boolValue;
+        NSMutableArray *rows = [NSMutableArray array];
+        for (NSNumber *i in @[@4, @1, @3, @2, @5]) {
+            NSString *rowID = [@"plugin_" stringByAppendingString:Hello(i.unsignedIntegerValue)];
+            [rows addObject:@{@"id":rowID, @"name":@"原名", @"customName":@"翻译", @"customSFSymbol":@"globe"}];
+        }
+        menu.items = rows;
+        WuqinFixturePlist(Slots, @{@"wantSnapperAction1":@"一", @"wantSnapperAction2":@"二",
+                                  @"wantSnapperAction3":@"三", @"wantSnapperAction4":@"中英互译"});
+        [menu saveConfig]; Appear(menu);
+        menu.pendingEditItemId = rows[0][@"id"];
+        WuqinFixtureDialogs(menu, @"翻译", @"翻译");
+        WuqinFixturePlist(Slots, @{@"wantSnapperAction1":@"A", @"wantSnapperAction2":@"B",
+                                  @"wantSnapperAction3":@"C", @"wantSnapperAction4":@"新动作"});
+        Appear(menu);
+        NSArray *expected = @[@"新动作", @"A", @"C", @"B", @"翻译"];
+        for (NSUInteger index = 0; index < rows.count; index++) {
+            menu.pendingEditItemId = rows[index][@"id"];
+            UITableViewCell *cell = [menu tableView:menu.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:index]];
+            Check([cell.textLabel.text isEqual:expected[index]], "list position independent of action number");
+            WuqinFixtureDialogs(menu, @"翻译", expected[index]);
+        }
+        menu.pendingEditItemId = rows[0][@"id"];
+        WuqinFixtureDialogs(menu, @"其他提示", @"其他提示");
+        menu.isFloatMenu = YES; WuqinFixtureDialogs(menu, @"翻译", @"翻译"); menu.isFloatMenu = NO;
+        menu.items = [rows arrayByAddingObject:rows[0]]; WuqinFixtureDialogs(menu, @"翻译", @"翻译");
+        menu.items = @[]; WuqinFixtureDialogs(menu, @"翻译", @"翻译");
+        menu.items = rows;
+        Check([menu.items[0][@"customName"] isEqual:@"翻译"] && [menu.items[0][@"customSFSymbol"] isEqual:@"globe"],
+              "retired native alias and icon are not modified");
+        UIAlertController *other = [UIAlertController new]; other.title = @"其他"; other.message = @"当前: 翻译";
+        [menu presentViewController:other animated:NO completion:nil];
+        Check([other.message isEqual:@"当前: 翻译"] && [Events.lastObject isEqual:@"original-plain"], "other sheets unaffected");
+        menu.presentedViewController = nil;
+        rows[0] = @{@"id":menu.pendingEditItemId, @"customName":@"又改名"}; menu.items = rows;
+        [menu saveConfig]; WuqinFixtureDialogs(menu, @"又改名", @"又改名");
+        rows[0] = @{@"id":menu.pendingEditItemId, @"name":@"旧快照"}; menu.items = rows;
+        [menu saveConfig]; WuqinFixtureDialogs(menu, @"旧快照", @"新动作");
+    }
+}
+
 static void TestSpringBoard(void) {
     Host = @"com.apple.springboard"; RegisterManager();
     wuqin_shellxhellobridge_installPluginNameRefresh();
@@ -518,6 +611,8 @@ int main(int argc, char **argv) {
         if ([Mode isEqual:@"snapshot"]) TestSnapshotRows();
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
         else if ([Mode isEqual:@"alias-follow"]) WuqinFixtureFollow();
+        else if ([Mode isEqual:@"dialog-follow"]) WuqinFixtureDialogFollow();
+        else if ([Mode isEqual:@"bad-dialog-abi"] || [Mode isEqual:@"bad-item-abi"]) WuqinFixtureDialogABI();
         else if ([Mode isEqual:@"springboard"]) TestSpringBoard();
         else if ([Mode isEqual:@"other"]) TestPreferencesHostGuard();
         else if ([Mode isEqual:@"off-main"]) TestOffMain();
