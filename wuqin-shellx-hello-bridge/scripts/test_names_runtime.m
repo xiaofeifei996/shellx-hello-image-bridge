@@ -16,7 +16,7 @@
 
 static unsigned Checks, Failures, HookCalls, Opens, SyncCalls, SharedCalls;
 static unsigned ListAppears, MenuAppears, Reloads, CellCalls, OriginalReloads;
-static NSString *Host, *Mode, *Snapshot, *Directory;
+static NSString *Host, *Mode, *Snapshot, *AliasPath, *Directory;
 static NSMutableArray<NSString *> *Events;
 static NSMutableArray<NSDictionary *> *Jobs;
 static NSMutableDictionary<NSNumber *, NSDictionary *> *Observers;
@@ -95,13 +95,18 @@ uint32_t notify_post(const char *name) {
     return NOTIFY_STATUS_OK;
 }
 NSString *WuqinNamesFixtureRootedPath(NSString *path) {
-    Check([path hasSuffix:@"shellx_plugins.plist"], "snapshot path is native metadata only");
-    return NilPath ? nil : Snapshot;
+    if ([path hasSuffix:@"shellx_plugins.plist"]) {
+        Check([path hasSuffix:@".media/shellx_plugins.plist"], "snapshot path is native metadata only");
+        return NilPath ? nil : Snapshot;
+    }
+    if ([path hasSuffix:@"com.iosdump.screenshotshell.plist"]) return AliasPath;
+    Check(NO, "only native metadata and alias paths are touched");
+    return nil;
 }
 static int FixtureOpen(const char *path, int flags, ...) {
     Opens++;
-    Check((flags & O_ACCMODE) == O_RDONLY, "snapshot opened read-only");
-    Check((flags & O_NOFOLLOW) != 0, "snapshot does not follow symlinks");
+    Check((flags & O_ACCMODE) == O_RDONLY, "native plist opened read-only");
+    Check((flags & O_NOFOLLOW) != 0, "native plist does not follow symlinks");
     return open(path, flags);
 }
 void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
@@ -234,7 +239,10 @@ static FixtureStack *BuildButtons(FixtureWindow *window, NSString *key, NSString
         UIControl *button = [UIControl new];
         button.fixtureAction = [window pluginForId:entry[@"id"]] ? action : @"other:";
         button.titleLabel = [UILabel new];
-        button.titleLabel.text = entry[@"customName"];
+        // Native SHELLX starts with its own plugin title. The adapter must
+        // replace Hello action titles from the separate alias plist below.
+        NSString *identifier = WuqinHelloRowIdentifier(entry[@"id"]);
+        button.titleLabel.text = identifier ? [@"native-" stringByAppendingString:identifier] : entry[@"customName"];
         [buttons addObject:button];
     }
     FixtureStack *stack = [FixtureStack new]; stack.arrangedSubviews = buttons;
@@ -301,32 +309,48 @@ static void ConfigureSnapshotValid(void) {
     ]);
 }
 static void ConfigureOldAliases(void) {
-    NSMutableArray *rows = [NSMutableArray array];
-    for (NSUInteger i = 1; i <= 5; i++) {
-        [rows addObject:@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
-                           @"enabled": @YES, @"customIconPath": @"icon.png",
-                           @"customName": [NSString stringWithFormat:@"别名%lu", (unsigned long)i] }];
+    NSMutableArray *actionRows = [NSMutableArray array];
+    NSMutableArray *initialRows = [NSMutableArray array];
+    for (NSUInteger i = 1; i <= 4; i++) {
+        NSMutableDictionary *action = [@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
+                                          @"enabled": @YES, @"customIconPath": @"icon.png" } mutableCopy];
+        NSMutableDictionary *initial = [@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
+                                           @"enabled": @YES, @"customIconPath": @"icon.png" } mutableCopy];
+        if (i < 4) {
+            action[@"customName"] = [NSString stringWithFormat:@"动作别名%lu", (unsigned long)i];
+            initial[@"customName"] = [NSString stringWithFormat:@"初始别名%lu", (unsigned long)i];
+        }
+        [actionRows addObject:[action copy]];
+        [initialRows insertObject:[initial copy] atIndex:0];
     }
-    PreferencesDomain[@"AreaActionMenuConfig"] = [rows copy];
-    PreferencesDomain[@"AreaInitialMenuConfig"] = [[rows reverseObjectEnumerator] allObjects];
+    PreferencesDomain[@"AreaActionMenuConfig"] = [actionRows copy];
+    PreferencesDomain[@"AreaInitialMenuConfig"] = [initialRows copy];
+    NSDictionary *prefs = @{
+        @"AreaActionMenuConfig": PreferencesDomain[@"AreaActionMenuConfig"],
+        @"AreaInitialMenuConfig": PreferencesDomain[@"AreaInitialMenuConfig"]
+    };
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:prefs
+        format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    Check([data writeToFile:AliasPath atomically:YES], "write native SHELLX alias plist");
 }
 static void CheckSpringBoardTitles(FixtureWindow *area) {
-    NSArray *expected = @[@"一", @"二", @"三", @"四", @"别名5"];
-    for (NSUInteger i = 0; i < expected.count; i++) {
-        Check([area.actionStack.arrangedSubviews[i].titleLabel.text isEqual:expected[i]],
-              "action bar follows Hello action names 1..4");
-        Check([area.initialBottomBar.arrangedSubviews[4 - i].titleLabel.text isEqual:expected[i]],
-              "initial bar follows Hello action names after reordering");
+    NSArray *actionExpected = @[@"动作别名1", @"动作别名2", @"动作别名3", @"四"];
+    NSArray *initialExpected = @[@"初始别名1", @"初始别名2", @"初始别名3", @"四"];
+    for (NSUInteger i = 0; i < actionExpected.count; i++) {
+        Check([area.actionStack.arrangedSubviews[i].titleLabel.text isEqual:actionExpected[i]],
+              "action bar reads its own SHELLX aliases and Hello fallback");
+        Check([area.initialBottomBar.arrangedSubviews[3 - i].titleLabel.text isEqual:initialExpected[i]],
+              "initial bar reads its own SHELLX aliases and Hello fallback");
     }
     NSDictionary *entry = PreferencesDomain[@"AreaActionMenuConfig"][2];
     Check([entry[@"enabled"] isEqual:@YES] && [entry[@"customIconPath"] isEqual:@"icon.png"] &&
-          [entry[@"customName"] isEqual:@"别名3"], "menu refresh does not rewrite alias, icon or enabled state");
+          [entry[@"customName"] isEqual:@"动作别名3"], "menu refresh does not rewrite alias, icon or enabled state");
 }
 static void CheckLabels(FixturePage *page) {
-    Check([page.tableView.visibleCells[0].textLabel.text isEqual:@"一"], "action1 follows its Hello name");
-    Check([page.tableView.visibleCells[1].textLabel.text isEqual:@"二"], "action2 follows its Hello name");
-    Check([page.tableView.visibleCells[2].textLabel.text isEqual:@"三"], "action3 follows its Hello name");
-    Check([page.tableView.visibleCells[3].textLabel.text isEqual:@"四"], "action4 follows its Hello name");
+    Check([page.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"], "action1 preserves SHELLX alias");
+    Check([page.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "action2 preserves SHELLX alias");
+    Check([page.tableView.visibleCells[2].textLabel.text isEqual:@"旧三"], "action3 preserves SHELLX alias");
+    Check([page.tableView.visibleCells[3].textLabel.text isEqual:@"旧四"], "action4 preserves SHELLX alias");
     Check([page.tableView.visibleCells[4].textLabel.text isEqual:@"用户自定义"], "unrelated customName is untouched");
     Check([page.tableView.visibleCells[5].textLabel.text isEqual:@"取字"], "literal 取字 alias and order remain unchanged");
 }
@@ -475,6 +499,8 @@ int main(int argc, char **argv) {
         Directory = NSTemporaryDirectory();
         Snapshot = [Directory stringByAppendingPathComponent:
                     [NSString stringWithFormat:@"wuqin-names-%d.plist", getpid()]];
+        AliasPath = [Directory stringByAppendingPathComponent:
+                     [NSString stringWithFormat:@"wuqin-shellx-aliases-%d.plist", getpid()]];
         Host = @"com.apple.Preferences";
         Method bundle = class_getInstanceMethod(NSBundle.class, @selector(bundleIdentifier));
         IMP original = method_setImplementation(bundle, (IMP)FakeBundle);

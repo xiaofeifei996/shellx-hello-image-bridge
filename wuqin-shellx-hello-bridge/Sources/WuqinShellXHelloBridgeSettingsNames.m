@@ -20,6 +20,7 @@
 // requests a metadata-only refresh from SpringBoard, then consumes completion.
 // It never opens a screenshot or changes menu selections and aliases.
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
+static NSString * const WuqinShellXSettingsNamesPreferences = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist";
 static const NSUInteger WuqinShellXSettingsNamesMaxBytes = 512 * 1024;
 static id WuqinShellXSettingsNamesBundleObserver;
 static int WuqinShellXSettingsNamesCompletionToken;
@@ -39,6 +40,14 @@ static NSString *wuqin_shellxsettingsnames_path(void) {
     return jbroot(WuqinShellXSettingsNamesSnapshot);
 #else
     return WuqinShellXSettingsNamesSnapshot;
+#endif
+}
+
+static NSString *wuqin_shellxsettingsnames_preferences_path(void) {
+#if defined(THEOS_PACKAGE_SCHEME_ROOTHIDE)
+    return jbroot(WuqinShellXSettingsNamesPreferences);
+#else
+    return WuqinShellXSettingsNamesPreferences;
 #endif
 }
 
@@ -85,6 +94,38 @@ BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **outpu
     return YES;
 }
 
+BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
+                                                NSDictionary<NSString *, NSString *> **output) {
+    if (!output || ![menuKey isKindOfClass:[NSString class]] || !menuKey.length) return NO;
+    *output = nil;
+    NSString *path = wuqin_shellxsettingsnames_preferences_path();
+    if (!path) return NO;
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return NO;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
+        info.st_size > (off_t)WuqinShellXSettingsNamesMaxBytes) {
+        close(fd);
+        return NO;
+    }
+    NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+    NSData *data = [file readDataUpToLength:WuqinShellXSettingsNamesMaxBytes + 1 error:NULL];
+    if (data.length != (NSUInteger)info.st_size) return NO;
+    id root = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+    id rows = [root isKindOfClass:[NSDictionary class]] ? root[menuKey] : nil;
+    if (![rows isKindOfClass:[NSArray class]]) return NO;
+    NSMutableDictionary *aliases = [NSMutableDictionary dictionary];
+    for (id row in rows) {
+        if (![row isKindOfClass:[NSDictionary class]]) continue;
+        NSString *identifier = WuqinHelloRowIdentifier(row[@"id"]);
+        id alias = row[@"customName"];
+        if (identifier && [alias isKindOfClass:[NSString class]] && alias.length <= 256 && alias.length)
+            aliases[identifier] = alias;
+    }
+    *output = [aliases copy];
+    return YES;
+}
+
 static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell, NSIndexPath *indexPath,
                                             NSDictionary *names, NSDictionary *previous) {
     if (!cell || !indexPath || (!names.count && !previous.count)) return;
@@ -97,12 +138,11 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
 
     NSString *identifier = WuqinHelloRowIdentifier(item[@"id"]);
     if (!identifier) return;
-    NSString *name = names[identifier];
-    if (!name && previous[identifier]) {
-        id nativeName = item[@"customName"];
-        if (![nativeName isKindOfClass:[NSString class]] || ![nativeName length]) nativeName = item[@"name"];
-        if ([nativeName isKindOfClass:[NSString class]]) name = nativeName;
-    }
+    // SHELLX customName is the user's explicit alias. Keep it stable across
+    // Hello metadata refreshes; Hello's current name is only the fallback.
+    id alias = item[@"customName"];
+    NSString *name = ([alias isKindOfClass:[NSString class]] && alias.length) ? alias : names[identifier];
+    if (!name && previous[identifier]) name = item[@"name"];
     if ([name isKindOfClass:[NSString class]] && ![cell.textLabel.text isEqualToString:name]) cell.textLabel.text = name;
 }
 

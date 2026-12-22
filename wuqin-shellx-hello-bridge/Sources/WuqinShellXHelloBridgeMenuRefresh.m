@@ -83,8 +83,9 @@ static id wuqin_menurefresh_object(id object, NSString *getter) {
 
 static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
     if (!ids.count || ids.count > 512) return;
-    NSMutableArray *labels = [NSMutableArray array];
+    NSMutableArray *labelRecords = [NSMutableArray array];
     NSArray *bars = @[@"initialBottomBar", @"actionStack"];
+    NSArray *menuKeys = @[@"AreaInitialMenuConfig", @"AreaActionMenuConfig"];
     NSArray *actions = @[@"pluginInitBtnTapped:", @"pluginActionBtnTapped:"];
     for (NSUInteger i = 0; i < bars.count; i++) {
         id stack = wuqin_menurefresh_object(window, bars[i]);
@@ -96,16 +97,35 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
             NSArray *targets = [view actionsForTarget:window forControlEvent:UIControlEventTouchUpInside];
             if (![targets containsObject:actions[i]]) continue;
             id label = wuqin_menurefresh_object(view, @"titleLabel");
-            [labels addObject:[label isKindOfClass:UILabel.class] ? label : NSNull.null];
+            [labelRecords addObject:@{
+                @"label": [label isKindOfClass:UILabel.class] ? label : NSNull.null,
+                @"menuKey": menuKeys[i]
+            }];
         }
     }
     // Unknown layout: leave every native title alone rather than guessing.
-    if (labels.count != ids.count) return;
+    if (labelRecords.count != ids.count) return;
+    // Alias configuration is authoritative and remains usable even if the
+    // Hello metadata snapshot is temporarily unavailable. The snapshot is
+    // only the fallback for rows without a SHELLX customName.
     NSDictionary *names = nil;
-    if (!wuqin_shellxsettingsnames_read(&names)) return;
+    (void)wuqin_shellxsettingsnames_read(&names);
+    if (![names isKindOfClass:NSDictionary.class]) names = @{};
+    NSMutableDictionary *aliasesByMenu = [NSMutableDictionary dictionary];
     for (NSUInteger i = 0; i < ids.count; i++) {
-        NSString *name = names[ids[i]];
-        UILabel *label = labels[i];
+        NSDictionary *record = labelRecords[i];
+        NSString *menuKey = record[@"menuKey"];
+        NSDictionary *aliases = aliasesByMenu[menuKey];
+        if (!aliases) {
+            NSDictionary *loaded = nil;
+            if (!wuqin_shellxsettingsnames_readMenuAliases(menuKey, &loaded)) loaded = @{};
+            aliases = loaded ?: @{};
+            aliasesByMenu[menuKey] = aliases;
+        }
+        NSString *identifier = [ids[i] isKindOfClass:[NSString class]] ? ids[i] : nil;
+        NSString *name = aliases[identifier];
+        if (![name isKindOfClass:[NSString class]] || !name.length) name = names[identifier];
+        UILabel *label = record[@"label"];
         if (name && [label isKindOfClass:UILabel.class] && ![label.text isEqualToString:name])
             label.text = name;
     }

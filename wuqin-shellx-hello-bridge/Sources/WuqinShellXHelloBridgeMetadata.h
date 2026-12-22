@@ -25,5 +25,9 @@ static inline NSString *WuqinHelloRowIdentifier(id rowID) {
 
 // Bounded read-only snapshot, also used by SpringBoard after native sync.
 BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output);
+// Read one native menu configuration without changing it. The returned map is
+// Hello action identifier -> non-empty SHELLX customName.
+BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
+                                                NSDictionary<NSString *, NSString *> **output);
 
 #endif

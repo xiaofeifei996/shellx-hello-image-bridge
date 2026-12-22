@@ -124,15 +124,19 @@ check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shel
       'order page reads on entry, not per cell')
 check(all(name in HEADER for name in ('WuqinHelloActionIdentifier', 'WuqinHelloRowIdentifier')),
       'single helper matches Hello actions 1 to 4 for both processes')
-check(SETTINGS_NAMES.count('WuqinHelloActionIdentifier(') == 1 and
-      SETTINGS_NAMES.count('WuqinHelloRowIdentifier(') == 1,
+check(SETTINGS_NAMES.count('WuqinHelloActionIdentifier(') >= 1 and
+      SETTINGS_NAMES.count('WuqinHelloRowIdentifier(') >= 1,
       'settings page resolves every Hello row through one shared helper')
 check('WuqinHelloRowIdentifier(rowID)' in MENU_REFRESH and
       'NSDictionary *names = nil;' in MENU_REFRESH and 'label.text = name' in MENU_REFRESH,
       'SpringBoard menu resolves the same Hello action 1 to 4 names')
-check('item[@"customName"] != nil' not in SETTINGS_NAMES and
-      'WuqinShellXSettingsNamesAction2' not in SETTINGS_NAMES,
-      'actions 3 and 4 have the same Hello overlay logic as actions 1 and 2')
+check('id alias = item[@"customName"];' in SETTINGS_NAMES and
+      'WuqinShellXSettingsNamesAction2' not in SETTINGS_NAMES and
+      SETTINGS_NAMES.index('id alias = item[@"customName"];') < SETTINGS_NAMES.index('names[identifier]'),
+      'explicit SHELLX aliases take priority, with Hello names as fallback')
+check('wuqin_shellxsettingsnames_readMenuAliases' in HEADER and
+      'AreaInitialMenuConfig' in MENU_REFRESH and 'AreaActionMenuConfig' in MENU_REFRESH,
+      'SpringBoard reads aliases separately for both native menu bars')
 check('snapshotConfirmsTrackedNameChange' in SETTINGS_NAMES and
       'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
       'any Hello action name change cancels delayed retries')
