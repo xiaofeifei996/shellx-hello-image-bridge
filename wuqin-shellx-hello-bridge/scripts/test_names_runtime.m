@@ -389,17 +389,19 @@ static void TestSnapshotRows(void) {
     Write(@[Row(1, @"更新一"), Row(2, @"更新二"), Row(3, @"更新三"), Row(4, @"更新四")]);
     NSUInteger requestsBeforeChangedCompletion = EventCount([@"post:" stringByAppendingString:@WUQIN_SHELLX_METADATA_REQUEST]);
     notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
+    NSArray *aliases = @[@"旧一", @"旧二", @"旧三", @"旧四"];
     for (NSUInteger i = 0; i < 4; i++) {
-        NSString *expected = [NSString stringWithFormat:@"更新%1$@", @[@"一", @"二", @"三", @"四"][i]];
-        Check([menu.tableView.visibleCells[i].textLabel.text isEqual:expected], "completion refreshes action 1..4 on first visible menu");
-        Check([secondMenu.tableView.visibleCells[i].textLabel.text isEqual:expected], "completion refreshes action 1..4 on second visible menu");
+        Check([menu.tableView.visibleCells[i].textLabel.text isEqual:aliases[i]],
+              "completion keeps SHELLX aliases on first visible menu");
+        Check([secondMenu.tableView.visibleCells[i].textLabel.text isEqual:aliases[i]],
+              "completion keeps SHELLX aliases on second visible menu");
     }
     Advance(3.0);
     Check(EventCount([@"post:" stringByAppendingString:@WUQIN_SHELLX_METADATA_REQUEST]) == requestsBeforeChangedCompletion,
           "changed completion cancels stale retries");
     secondMenu.presentedViewController = [UIViewController new];
     Write(@[Row(2, @"被遮挡")]); notify_post(WUQIN_SHELLX_METADATA_COMPLETED); Advance(0);
-    Check([secondMenu.tableView.visibleCells[1].textLabel.text isEqual:@"更新二"], "presented menu rejects completion update");
+    Check([secondMenu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "presented menu rejects completion update");
 
 }
 static void TestListOrderingAndNil(void) {
