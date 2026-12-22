@@ -356,6 +356,7 @@ static NSArray *MenuRows(NSString *prefix) {
                            @"customName": [NSString stringWithFormat:@"%@%lu", prefix, (unsigned long)i] }];
     return [rows copy];
 }
+static void WriteAliasFile(void);
 static void SetItemAlias(FixturePage *page, NSString *key, NSUInteger index, NSString *value) {
     NSMutableArray *rows = [NSMutableArray arrayWithArray:page.items];
     NSMutableDictionary *row = [NSMutableDictionary dictionaryWithDictionary:rows[index]];
