@@ -26,24 +26,28 @@ static inline NSString *WuqinHelloRowIdentifier(id rowID) {
 // Bounded read-only snapshot, also used by SpringBoard after native sync.
 BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output);
 
-// The four Hello actions are tracked one by one. A SHELLX alias wins by default,
-// until Hello changes that action's own name; then only that action shows the
-// newer Hello name. Both processes share this decision; SHELLX and Hello
-// preferences are only read, never written. The adapter's own small state file
-// remembers only the last Hello names and each page's last alias/winner.
-// NO means the native configuration could not be read; YES with an empty
-// dictionary means aliases are validly empty and may update resolver state.
+// The four Hello actions are tracked one by one across both SHELLX menu
+// configurations. The most recently edited menu's alias wins (action menu as
+// the stable tie-break when both changed at once) and is shown in both the
+// initial bottom bar and the selected-area action menu. Clearing or resetting
+// an alias falls back to Hello's current name. Both processes share this
+// decision; SHELLX and Hello preferences are only read, never written.
+// NO means the plist or menu value could not be read; YES with an empty
+// dictionary means the menu is validly empty (including a missing key after
+// SHELLX's restore-defaults), which must clear old aliases.
 BOOL wuqin_shellxsettingsnames_aliases(NSString *scope,
                                        NSDictionary<NSString *, NSString *> **output);
-// One scope shared by the Preferences action-menu page and SpringBoard's
-// action menu: both surfaces observe the same per-action Hello/alias state,
-// so editing an alias in either place cannot leave the two showing different
-// names. Legacy per-page records are read once when this scope is still empty.
+// One scope shared by the Preferences menu pages and SpringBoard's two bars:
+// every surface observes the same per-action Hello/initial/action state, so
+// editing or restoring an alias in either menu updates both displays. Legacy
+// per-page records are read once when this scope is still empty.
 NSString *wuqin_shellxsettingsnames_sharedScope(void);
 NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(
     NSDictionary<NSString *, NSString *> *hello,
-    NSDictionary<NSString *, NSString *> *aliases,
-    NSString *scope,
-    BOOL aliasesAvailable);
+    NSDictionary<NSString *, NSString *> *initialAliases,
+    BOOL initialAvailable,
+    NSDictionary<NSString *, NSString *> *actionAliases,
+    BOOL actionAvailable,
+    NSString *scope);
 
 #endif

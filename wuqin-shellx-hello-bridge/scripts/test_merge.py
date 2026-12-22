@@ -134,22 +134,24 @@ check('wuqin_shellx_alias_preferred' not in SETTINGS_NAMES and
 check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
       'NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in HEADER,
       'per-action resolver is shared by both processes')
-check('helloChanged' in SETTINGS_NAMES and 'aliasChanged' in SETTINGS_NAMES and
-      'winner = @"hello"' in SETTINGS_NAMES and '@"alias" : @"hello"' in SETTINGS_NAMES,
-      'each action remembers its own Hello name, alias and winner')
+check('helloChanged' in SETTINGS_NAMES and 'initialChanged' in SETTINGS_NAMES and
+      'actionChanged' in SETTINGS_NAMES and 'winner = @"hello"' in SETTINGS_NAMES and
+      '@"initial": i ?: @""' in SETTINGS_NAMES and '@"action": a ?: @""' in SETTINGS_NAMES,
+      'each action remembers its own Hello name, both menu aliases and winner')
 check('wuqin_shellxsettingsnames_resolve(' in MENU_REFRESH and
+      'wuqin_shellxsettingsnames_aliases(@"springboard-initial", &initialAliases)' in MENU_REFRESH and
       'wuqin_shellxsettingsnames_aliases(@"springboard-action", &actionAliases)' in MENU_REFRESH and
-      'springboard-initial' not in MENU_REFRESH and
-      'scopes = @[@"springboard-initial", @"springboard-action"]' not in MENU_REFRESH,
-      'SpringBoard action bar uses the action-specific resolver')
-check('BOOL aliasesAvailable = wuqin_shellxsettingsnames_aliases(' in MENU_REFRESH and
-      'names, actionAliases, wuqin_shellxsettingsnames_sharedScope(), aliasesAvailable)' in MENU_REFRESH,
-      'unreadable SHELLX aliases are not treated as cleared on SpringBoard')
+      'names, initialAliases, initialAvailable, actionAliases, actionAvailable,' in MENU_REFRESH,
+      'SpringBoard reads both SHELLX menus and resolves shared names for both bars')
+check('if (!rows) { *output = @{}; return YES; }' in SETTINGS_NAMES and
+      "SHELLX's restore-defaults removes the whole menu key" in SETTINGS_NAMES,
+      'missing menu key after restore-defaults is a valid empty alias configuration')
 check('NSString *wuqin_shellxsettingsnames_sharedScope(void)' in SETTINGS_NAMES and
       'NSString *wuqin_shellxsettingsnames_sharedScope(void)' in HEADER and
       'static NSString * const WuqinShellXSettingsNamesSharedScope = @"action-menu"' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_pageAliases(menu), WuqinShellXSettingsNamesSharedScope, YES)' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_pageAliases(self), WuqinShellXSettingsNamesSharedScope, YES)' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_menuDisplay(NSDictionary *hello, id controller)' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_isInitialMenuPage(controller)' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_isActionMenuPage(controller)' in SETTINGS_NAMES and
       'for (NSString *legacy in @[@"prefs-menu", @"springboard-action"])' in SETTINGS_NAMES,
       'Preferences and SpringBoard share one action-menu state record with legacy migration')
 check('NSDictionary *names = wuqin_shellxsettingsnames_displayForMenu(self);' in SETTINGS_NAMES and
@@ -159,10 +161,14 @@ check('NSDictionary *names = wuqin_shellxsettingsnames_displayForMenu(self);' in
       'MSHookMessageEx(cls, reload, (IMP)wuqin_shellxsettingsnames_menuReloadSpecifiers' in SETTINGS_NAMES,
       'SHELLX alias edits re-resolve on cell build and native menu reload without re-entering')
 check('BOOL wuqin_shellxsettingsnames_aliases(NSString *scope' in SETTINGS_NAMES and
-      'BOOL aliasesAvailable) {' in SETTINGS_NAMES and
-      'if (!aliasesAvailable && !record)' in SETTINGS_NAMES and
-      'BOOL aliasChanged = aliasesAvailable && record &&' in SETTINGS_NAMES,
-      'resolver preserves the last valid alias when the plist is unavailable')
+      'if (!initialAvailable && !actionAvailable && !record)' in SETTINGS_NAMES and
+      'BOOL initialChanged = initialAvailable && record && !legacy &&' in SETTINGS_NAMES and
+      'BOOL actionChanged = actionAvailable && record && !legacy &&' in SETTINGS_NAMES and
+      'if (!rows) { *output = @{}; return YES; }' in SETTINGS_NAMES,
+      'resolver preserves the last valid alias only when the plist is unreadable')
+check('else if ([winner isEqualToString:@"action"]) shown = i.length ? i :' in SETTINGS_NAMES and
+      'else if ([winner isEqualToString:@"initial"]) shown = a.length ? a :' in SETTINGS_NAMES,
+      'restoring one menu falls back to the other menu alias before Hello name')
 check('WuqinHelloActionIdentifier(candidate)' in MENU_REFRESH and
       'control.hidden = NO' in MENU_REFRESH and
       '.hidden = YES' not in MENU_REFRESH and

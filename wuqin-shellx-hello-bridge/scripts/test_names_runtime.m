@@ -205,6 +205,11 @@ static void FixtureStateSet(CFStringRef key, CFPropertyListRef value, CFStringRe
 @property(nonatomic, strong) NSMutableIndexSet *selection;
 @property(nonatomic, strong) UIView *fixtureView;
 @property(nonatomic) BOOL visible;
+@property(nonatomic) BOOL initialMenuPage;
+- (BOOL)isActionMenu;
+- (BOOL)isFloatMenu;
+- (BOOL)isEditorMenu;
+- (BOOL)isMarkMenu;
 - (void)viewDidAppear:(BOOL)animated;
 - (void)viewDidDisappear:(BOOL)animated;
 - (void)reloadSpecifiers;
@@ -221,6 +226,10 @@ static void FixtureStateSet(CFStringRef key, CFPropertyListRef value, CFStringRe
     }
     return self;
 }
+- (BOOL)isActionMenu { return !self.initialMenuPage; }
+- (BOOL)isFloatMenu { return NO; }
+- (BOOL)isEditorMenu { return NO; }
+- (BOOL)isMarkMenu { return NO; }
 - (void)viewDidAppear:(BOOL)animated {
     (void)animated; self.visible = YES;
     if ([NSStringFromClass(self.class) isEqual:@"SSPluginsListController"]) { ListAppears++; Event(@"original-list"); }
@@ -256,9 +265,21 @@ static id Shared(id self, SEL command) {
     return NilManager ? nil : NativeManager;
 }
 static void Sync(id self, SEL command) { (void)self; (void)command; SyncCalls++; Event(@"native-sync"); }
+static NSString *Hello(NSUInteger number);
+static NSDictionary *Row(NSUInteger number, id name);
+static NSArray *DefaultMenuRows(NSString *key) {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSUInteger i = 1; i <= 4; i++) {
+        [rows addObject:@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
+                           @"enabled": @YES,
+                           @"name": [NSString stringWithFormat:@"默认%lu", (unsigned long)i] }];
+    }
+    return [key isEqualToString:@"AreaInitialMenuConfig"] ? [[rows reverseObjectEnumerator] allObjects] : [rows copy];
+}
 static FixtureStack *BuildButtons(FixtureWindow *window, NSString *key, NSString *action) {
     NSMutableArray *buttons = [NSMutableArray array];
-    for (NSDictionary *entry in PreferencesDomain[key]) {
+    NSArray *rows = PreferencesDomain[key] ?: DefaultMenuRows(key);
+    for (NSDictionary *entry in rows) {
         if (![entry[@"enabled"] boolValue]) continue;
         UIControl *button = [UIControl new];
         id plugin = [window pluginForId:entry[@"id"]];
@@ -310,19 +331,39 @@ static void *OffMainEntry(void *ignored) {
     (void)ignored; wuqin_shellxhellobridge_installSettingsNames(); OffMainReturned = YES; return NULL;
 }
 
+static void InstallItems(FixturePage *page, NSArray *items) {
+    page.items = items;
+    NSMutableArray *cells = [NSMutableArray array];
+    for (NSUInteger i = 0; i < page.items.count; i++)
+        [cells addObject:[page tableView:page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:i]]];
+    page.tableView.visibleCells = cells;
+}
 static void ConfigureItems(FixturePage *page) {
-    page.items = @[
+    InstallItems(page, @[
         @{ @"id": [@"plugin_" stringByAppendingString:Hello(1)], @"name": @"默认1", @"customName": @"旧一" },
         @{ @"id": [@"plugin_" stringByAppendingString:Hello(2)], @"name": @"默认2", @"customName": @"旧二" },
         @{ @"id": [@"plugin_" stringByAppendingString:Hello(3)], @"name": @"默认3", @"customName": @"取字" },
         @{ @"id": [@"plugin_" stringByAppendingString:Hello(4)], @"name": @"默认4", @"customName": @"翻译" },
         @{ @"id": @"unrelated", @"name": @"其他", @"customName": @"用户自定义" },
         @{ @"id": @"取字", @"name": @"取字" },
-    ];
-    NSMutableArray *cells = [NSMutableArray array];
-    for (NSUInteger i = 0; i < page.items.count; i++)
-        [cells addObject:[page tableView:page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:i]]];
-    page.tableView.visibleCells = cells;
+    ]);
+}
+static NSArray *MenuRows(NSString *prefix) {
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSUInteger i = 1; i <= 4; i++)
+        [rows addObject:@{ @"id": [@"plugin_" stringByAppendingString:Hello(i)],
+                           @"name": [NSString stringWithFormat:@"默认%lu", (unsigned long)i],
+                           @"customName": [NSString stringWithFormat:@"%@%lu", prefix, (unsigned long)i] }];
+    return [rows copy];
+}
+static void SetItemAlias(FixturePage *page, NSString *key, NSUInteger index, NSString *value) {
+    NSMutableArray *rows = [NSMutableArray arrayWithArray:page.items];
+    NSMutableDictionary *row = [NSMutableDictionary dictionaryWithDictionary:rows[index]];
+    row[@"customName"] = value;
+    rows[index] = row;
+    InstallItems(page, [rows copy]);
+    PreferencesDomain[key] = [rows copy];
+    WriteAliasFile();
 }
 static void ConfigureSnapshotValid(void) {
     Write(@[
@@ -354,10 +395,11 @@ static void ConfigureOldAliases(void) {
     PreferencesDomain[@"AreaInitialMenuConfig"] = [initialRows copy];
 }
 static void WriteAliasFile(void) {
-    NSDictionary *domain = @{
-        @"AreaActionMenuConfig": PreferencesDomain[@"AreaActionMenuConfig"] ?: @[],
-        @"AreaInitialMenuConfig": PreferencesDomain[@"AreaInitialMenuConfig"] ?: @[],
-    };
+    // SHELLX's restore-defaults removes the whole menu key; reproduce that
+    // instead of writing an empty array so missing-key semantics are tested.
+    NSMutableDictionary *domain = [NSMutableDictionary dictionary];
+    for (NSString *key in @[@"AreaActionMenuConfig", @"AreaInitialMenuConfig"])
+        if (PreferencesDomain[key]) domain[key] = PreferencesDomain[key];
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:domain
         format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     Check(data != nil && [data writeToFile:AliasPath atomically:YES], "write temporary alias plist");
@@ -673,20 +715,122 @@ static void TestPerAction(void) {
           [PreferencesDomain[@"AreaActionMenuConfig"][2][@"customName"] isEqual:@""] &&
           [PreferencesDomain[@"AreaInitialMenuConfig"][3][@"customName"] isEqual:@"别4"],
           "SHELLX aliases are only read, never rewritten");
-    // The initial menu's own alias must not override the action-menu name.
+    // Editing the initial menu's alias now wins for that action and is
+    // shown in both bars; the two Hello menus are not independent.
     SetAlias(@"AreaInitialMenuConfig", 3, @"初始专属");
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"新四" });
+    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"初始专属"]);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"初始专属" });
     // A temporarily unreadable alias plist is not the same as cleared aliases.
     [[NSFileManager defaultManager] removeItemAtPath:AliasPath error:NULL];
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
+    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"初始专属"]);
     WriteAliasFile();
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
-    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"新四"]);
-    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"新四" });
+    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"初始专属"]);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"初始专属" });
+    // SHELLX restore-defaults removes AreaActionMenuConfig entirely instead of
+    // writing empty aliases. That valid empty menu is not an unreadable plist:
+    // each action falls back to the initial menu's remaining alias, or to
+    // Hello's current name when the initial menu has none.
+    [PreferencesDomain removeObjectForKey:@"AreaActionMenuConfig"];
+    WriteAliasFile();
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckActionBar(area, @[@"新别1", @"新二", @"看三", @"初始专属"]);
+    CheckInitialBar(area, @{ Hello(1): @"新别1", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"初始专属" });
+    // Restoring the initial menu too leaves no alias anywhere: both bars
+    // return to Hello's current names.
+    [PreferencesDomain removeObjectForKey:@"AreaInitialMenuConfig"];
+    WriteAliasFile();
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckActionBar(area, @[@"看一", @"新二", @"看三", @"新四"]);
+    CheckInitialBar(area, @{ Hello(1): @"看一", Hello(2): @"新二", Hello(3): @"看三", Hello(4): @"新四" });
+}
+static void TestMenuSync(void) {
+    Host = @"com.apple.Preferences"; ConfigureSnapshotValid(); InstallNames();
+    PreferencesDomain[@"AreaActionMenuConfig"] = MenuRows(@"框选");
+    PreferencesDomain[@"AreaInitialMenuConfig"] = MenuRows(@"初始");
+    WriteAliasFile();
+    FixturePage *actionPage = [NSClassFromString(@"SSMenuOrderController") new];
+    FixturePage *initialPage = [NSClassFromString(@"SSMenuOrderController") new];
+    actionPage.initialMenuPage = NO;
+    initialPage.initialMenuPage = YES;
+    InstallItems(actionPage, PreferencesDomain[@"AreaActionMenuConfig"]);
+    InstallItems(initialPage, PreferencesDomain[@"AreaInitialMenuConfig"]);
+    Appear(actionPage);
+    Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"框选1"],
+          "action-menu page shows its own alias first");
+    Appear(initialPage);
+    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"框选1"] &&
+          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"框选2"],
+          "initial-menu page shares the action menu's display names");
+    // Edit only the initial-menu page's action 2 alias. It must win and
+    // appear on the action-menu page without editing AreaActionMenuConfig.
+    SetItemAlias(initialPage, @"AreaInitialMenuConfig", 1, @"初始新二");
+    [initialPage reloadSpecifiers];
+    Check([initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"初始新二"],
+          "initial-menu page applies its own alias edit immediately");
+    Appear(actionPage);
+    Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"框选1"] &&
+          [actionPage.tableView.visibleCells[1].textLabel.text isEqual:@"初始新二"] &&
+          [actionPage.tableView.visibleCells[2].textLabel.text isEqual:@"框选3"],
+          "action-menu page shows the alias edited on the initial-menu page");
+    // SHELLX restore-defaults on the action-menu page removes its key. The
+    // initial menu still has its own aliases, so both pages fall back to them
+    // (the initial menu returns to what it showed before the action alias).
+    [PreferencesDomain removeObjectForKey:@"AreaActionMenuConfig"];
+    WriteAliasFile();
+    InstallItems(actionPage, DefaultMenuRows(@"AreaActionMenuConfig"));
+    [actionPage reloadSpecifiers];
+    Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"初始1"] &&
+          [actionPage.tableView.visibleCells[1].textLabel.text isEqual:@"初始新二"] &&
+          [actionPage.tableView.visibleCells[2].textLabel.text isEqual:@"初始3"] &&
+          [actionPage.tableView.visibleCells[3].textLabel.text isEqual:@"初始4"],
+          "restoring the action menu falls back to the initial menu's aliases");
+    Appear(initialPage);
+    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"初始1"] &&
+          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"初始新二"] &&
+          [initialPage.tableView.visibleCells[2].textLabel.text isEqual:@"初始3"] &&
+          [initialPage.tableView.visibleCells[3].textLabel.text isEqual:@"初始4"],
+          "the initial-menu page returns to its own aliases after the action reset");
+    // The symmetric reset: removing the initial-menu key leaves the action
+    // menu empty too, so both pages show Hello's names.
+    [PreferencesDomain removeObjectForKey:@"AreaInitialMenuConfig"];
+    WriteAliasFile();
+    InstallItems(initialPage, DefaultMenuRows(@"AreaInitialMenuConfig"));
+    [initialPage reloadSpecifiers];
+    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
+          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"二"],
+          "restoring the initial menu falls back to Hello names too");
+    Appear(actionPage);
+    Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
+          [actionPage.tableView.visibleCells[1].textLabel.text isEqual:@"二"],
+          "resetting either menu leaves both pages on Hello's names");
+    // Reported 1.0.0-36 bug: only the action menu has an alias, then SHELLX
+    // restores it to default. The removed key must clear the alias everywhere
+    // instead of keeping the stale name on the initial bar.
+    PreferencesDomain[@"AreaActionMenuConfig"] = MenuRows(@"框选");
+    WriteAliasFile();
+    InstallItems(actionPage, PreferencesDomain[@"AreaActionMenuConfig"]);
+    [actionPage reloadSpecifiers];
+    Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"框选1"],
+          "action-menu alias shows again before the reset");
+    [PreferencesDomain removeObjectForKey:@"AreaActionMenuConfig"];
+    WriteAliasFile();
+    InstallItems(actionPage, DefaultMenuRows(@"AreaActionMenuConfig"));
+    [actionPage reloadSpecifiers];
+    Check([actionPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
+          [actionPage.tableView.visibleCells[1].textLabel.text isEqual:@"二"] &&
+          [actionPage.tableView.visibleCells[2].textLabel.text isEqual:@"三"] &&
+          [actionPage.tableView.visibleCells[3].textLabel.text isEqual:@"四"],
+          "restoring the only alias source returns the action page to Hello names");
+    Appear(initialPage);
+    Check([initialPage.tableView.visibleCells[0].textLabel.text isEqual:@"一"] &&
+          [initialPage.tableView.visibleCells[1].textLabel.text isEqual:@"二"] &&
+          [initialPage.tableView.visibleCells[2].textLabel.text isEqual:@"三"] &&
+          [initialPage.tableView.visibleCells[3].textLabel.text isEqual:@"四"],
+          "restoring the only alias source also returns the initial page to Hello names");
 }
 static void TestManagerGuards(void) {
     Host = @"com.apple.springboard"; ConfigureOldAliases(); RegisterManager();
@@ -730,6 +874,7 @@ int main(int argc, char **argv) {
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
         else if ([Mode isEqual:@"springboard"]) TestSpringBoard();
         else if ([Mode isEqual:@"per-action"]) TestPerAction();
+        else if ([Mode isEqual:@"menu-sync"]) TestMenuSync();
         else if ([Mode isEqual:@"other"]) TestPreferencesHostGuard();
         else if ([Mode isEqual:@"off-main"]) TestOffMain();
         else if ([Mode isEqual:@"bad-list-abi"]) TestNamesABIGuards(YES, NO);

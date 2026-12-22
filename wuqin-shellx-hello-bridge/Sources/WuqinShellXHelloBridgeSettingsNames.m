@@ -103,6 +103,11 @@ BOOL wuqin_shellxsettingsnames_aliases(NSString *scope,
         WuqinShellXSettingsNamesMaxBytes);
     if (![root isKindOfClass:[NSDictionary class]]) return NO;
     id rows = root[key];
+    // SHELLX's restore-defaults removes the whole menu key instead of writing
+    // an empty alias array. A missing key is therefore a valid "no aliases"
+    // configuration and must clear the old display; only a malformed value or
+    // an unreadable plist means "temporarily unavailable".
+    if (!rows) { *output = @{}; return YES; }
     if (![rows isKindOfClass:[NSArray class]]) return NO;
     NSMutableDictionary *aliases = [NSMutableDictionary dictionary];
     NSMutableSet *seen = [NSMutableSet set];
@@ -156,19 +161,24 @@ static NSString *wuqin_shellxsettingsnames_text(id value) {
     return [value isKindOfClass:[NSString class]] && [value length] ? value : nil;
 }
 
-// One rule for all four Hello actions, tracked action by action:
-// a SHELLX alias is shown; when Hello changes that action's own name, only
-// that action switches to the new Hello name until SHELLX edits its alias.
-// Each page keeps its own small state record: last Hello name, alias and winner.
+// One rule for all four Hello actions, tracked action by action across both
+// SHELLX menus. The alias whose source changed most recently wins and is shown
+// in both bars and both settings pages. A clear or restore-defaults deletes the
+// menu key, which is a valid empty value and falls back to Hello's current name.
+// When both alias sources changed between observations, the action menu is the
+// stable tie-break unless only the initial menu has a new non-empty alias.
 NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(
     NSDictionary<NSString *, NSString *> *hello,
-    NSDictionary<NSString *, NSString *> *aliases,
-    NSString *scope,
-    BOOL aliasesAvailable) {
+    NSDictionary<NSString *, NSString *> *initialAliases,
+    BOOL initialAvailable,
+    NSDictionary<NSString *, NSString *> *actionAliases,
+    BOOL actionAvailable,
+    NSString *scope) {
     if (![scope isKindOfClass:[NSString class]] || !scope.length)
         return [hello isKindOfClass:[NSDictionary class]] ? hello : @{};
     if (![hello isKindOfClass:[NSDictionary class]]) hello = @{};
-    if (![aliases isKindOfClass:[NSDictionary class]]) aliases = @{};
+    if (![initialAliases isKindOfClass:[NSDictionary class]]) initialAliases = @{};
+    if (![actionAliases isKindOfClass:[NSDictionary class]]) actionAliases = @{};
     NSMutableDictionary *records = [NSMutableDictionary dictionaryWithDictionary:
         wuqin_shellxsettingsnames_read_state(scope)];
     NSMutableDictionary *display = [NSMutableDictionary dictionary];
@@ -177,33 +187,70 @@ NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(
         NSString *h = wuqin_shellxsettingsnames_text(hello[identifier]);
         NSDictionary *record = [records[identifier] isKindOfClass:[NSDictionary class]] ? records[identifier] : nil;
         NSString *previousHello = record ? wuqin_shellxsettingsnames_text(record[@"hello"]) : nil;
-        NSString *previousAlias = record ? wuqin_shellxsettingsnames_text(record[@"alias"]) : nil;
-        NSString *a = aliasesAvailable ? wuqin_shellxsettingsnames_text(aliases[identifier]) : previousAlias;
-        NSString *winner = record ? wuqin_shellxsettingsnames_text(record[@"winner"]) : nil;
+        // 1.0.0-36 stored only {hello, alias, winner}. Preserve its visible
+        // action alias once, then start tracking both menu sources.
+        BOOL legacy = record && !record[@"initial"] && !record[@"action"];
+        NSString *previousInitial = record ? wuqin_shellxsettingsnames_text(record[@"initial"]) : nil;
+        NSString *previousAction = record ? wuqin_shellxsettingsnames_text(record[@"action"]) : nil;
+        NSString *legacyWinner = record ? wuqin_shellxsettingsnames_text(record[@"winner"]) : nil;
+        if (legacy) {
+            previousAction = wuqin_shellxsettingsnames_text(record[@"alias"]);
+            if (!legacyWinner.length || [legacyWinner isEqualToString:@"alias"]) legacyWinner = @"action";
+        }
+        NSString *winner = [legacyWinner isEqualToString:@"initial"] ? @"initial" :
+                           [legacyWinner isEqualToString:@"hello"] ? @"hello" :
+                           [legacyWinner isEqualToString:@"action"] ? @"action" : nil;
         // An unavailable plist is not an empty alias. With no known good record,
         // use Hello temporarily but leave this action untracked until a valid read.
-        if (!aliasesAvailable && !record) {
+        if (!initialAvailable && !actionAvailable && !record) {
             if (h) display[identifier] = h;
             continue;
         }
-        if (aliasesAvailable && !h && !a) {
+        NSString *i = initialAvailable ? wuqin_shellxsettingsnames_text(initialAliases[identifier]) : previousInitial;
+        NSString *a = actionAvailable ? wuqin_shellxsettingsnames_text(actionAliases[identifier]) : previousAction;
+        if (initialAvailable && actionAvailable && !h && !i && !a) {
             if (record) { [records removeObjectForKey:identifier]; changed = YES; }
             continue;
         }
         BOOL helloChanged = previousHello && h && ![previousHello isEqualToString:h];
-        BOOL aliasChanged = aliasesAvailable && record &&
-            ![(previousAlias ?: @"") isEqualToString:(a ?: @"")];
-        // When both sources changed between observations, Hello is the stable
-        // compatibility tie-break; snapshot data cannot prove edit chronology.
-        if (helloChanged) winner = @"hello";
-        else if (aliasChanged) winner = a ? @"alias" : @"hello";
-        else if (!record || !winner) winner = a ? @"alias" : @"hello";
-        if (![winner isEqualToString:@"alias"] || !a) winner = h ? @"hello" : @"alias";
-        NSString *shown = [winner isEqualToString:@"alias"] && a ? a : (h ?: a);
+        // A legacy record has no stored initial/action pair; do not treat its
+        // first new observation as an edit, otherwise upgrading could rename
+        // every action even though the user changed nothing.
+        BOOL initialChanged = initialAvailable && record && !legacy &&
+            ![(previousInitial ?: @"") isEqualToString:(i ?: @"")];
+        BOOL actionChanged = actionAvailable && record && !legacy &&
+            ![(previousAction ?: @"") isEqualToString:(a ?: @"")];
+        if (!record) {
+            winner = a ? @"action" : (i ? @"initial" : @"hello");
+        } else if (helloChanged) {
+            // Hello and an alias edit in the same observation: snapshot data
+            // cannot prove chronology, so keep the compatibility tie-break.
+            winner = @"hello";
+        } else if (actionChanged && initialChanged) {
+            winner = a ? @"action" : (i ? @"initial" : @"action");
+        } else if (actionChanged) {
+            winner = @"action";
+        } else if (initialChanged) {
+            winner = @"initial";
+        } else if (!winner) {
+            winner = a ? @"action" : (i ? @"initial" : @"hello");
+        }
+        NSString *chosen = nil;
+        if ([winner isEqualToString:@"action"]) chosen = a;
+        else if ([winner isEqualToString:@"initial"]) chosen = i;
+        NSString *shown = nil;
+        if (chosen.length) shown = chosen;
+        // Clearing or restoring the winning menu falls back to the other
+        // menu's still-configured alias before Hello's own name, so the other
+        // menu returns to what it showed before the reset.
+        else if ([winner isEqualToString:@"action"]) shown = i.length ? i : (h ?: (a.length ? a : nil));
+        else if ([winner isEqualToString:@"initial"]) shown = a.length ? a : (h ?: (i.length ? i : nil));
+        else shown = h ?: (a.length ? a : (i.length ? i : nil));
         if (shown) display[identifier] = shown;
         NSDictionary *fresh = @{
             @"hello": h ?: (previousHello ?: @""),
-            @"alias": a ?: @"",
+            @"initial": i ?: @"",
+            @"action": a ?: @"",
             @"winner": winner ?: @"hello",
         };
         if (![record isEqualToDictionary:fresh]) { records[identifier] = fresh; changed = YES; }
@@ -278,9 +325,11 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
 
 
 // Aliases shown on one SHELLX settings page, taken from its own row items.
+// nil means the page has no usable item array; an empty dictionary is a valid
+// page with no custom names and must be allowed to clear that menu's aliases.
 static NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_pageAliases(id controller) {
     NSArray *items = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"items"));
-    if (![items isKindOfClass:[NSArray class]]) return @{};
+    if (![items isKindOfClass:[NSArray class]]) return nil;
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
     NSMutableSet *duplicates = [NSMutableSet set];
     for (id item in items) {
@@ -301,22 +350,73 @@ static Class WuqinShellXSettingsNamesMenuClass;
 static char WuqinShellXSettingsNamesPageNamesKey;
 static char WuqinShellXSettingsNamesLastAliasesKey;
 static void (*WuqinShellXSettingsNamesMenuReloadSpecifiers)(id, SEL);
+static BOOL wuqin_shellxsettingsnames_signature(Class cls, SEL selector, const char *result,
+                                                unsigned count, const char *first, const char *second);
 
-// Called on every cell build and after a native reload of the action-menu
-// page. If SHELLX edited a row's alias, its `items` array now differs from the
-// aliases seen at page appearance, so re-resolve immediately instead of
-// reusing the stale display map cached at viewDidAppear.
+static BOOL wuqin_shellxsettingsnames_menuFlag(id controller, NSString *getter, BOOL *value) {
+    SEL selector = NSSelectorFromString(getter);
+    Class cls = controller ? object_getClass(controller) : Nil;
+    if (!value || !cls || !class_getInstanceMethod(cls, selector) ||
+        !wuqin_shellxsettingsnames_signature(cls, selector, @encode(BOOL), 2, NULL, NULL)) return NO;
+    *value = ((BOOL (*)(id, SEL))objc_msgSend)(controller, selector);
+    return YES;
+}
+
+// The four SHELLX menu pages share SSMenuOrderController. Only the page with
+// all four menu flags false is the initial bottom-bar page; the float, editor
+// and mark pages must never overwrite AreaInitialMenuConfig's alias values.
+static BOOL wuqin_shellxsettingsnames_isInitialMenuPage(id controller) {
+    BOOL action = NO, floatMenu = NO, editorMenu = NO, markMenu = NO;
+    if (!wuqin_shellxsettingsnames_menuFlag(controller, @"isActionMenu", &action) ||
+        !wuqin_shellxsettingsnames_menuFlag(controller, @"isFloatMenu", &floatMenu) ||
+        !wuqin_shellxsettingsnames_menuFlag(controller, @"isEditorMenu", &editorMenu) ||
+        !wuqin_shellxsettingsnames_menuFlag(controller, @"isMarkMenu", &markMenu)) return NO;
+    return !action && !floatMenu && !editorMenu && !markMenu;
+}
+
+static BOOL wuqin_shellxsettingsnames_isActionMenuPage(id controller) {
+    BOOL action = NO;
+    return wuqin_shellxsettingsnames_menuFlag(controller, @"isActionMenu", &action) && action;
+}
+
+// Read both SHELLX menu configurations, then overlay the page's live items on
+// its own source so an edit is visible before the app has navigated away.
+// Other menu pages (float, editor, mark) never overlay either Hello source.
+static NSDictionary *wuqin_shellxsettingsnames_menuDisplay(NSDictionary *hello, id controller) {
+    NSDictionary *initialAliases = nil;
+    NSDictionary *actionAliases = nil;
+    BOOL initialAvailable = wuqin_shellxsettingsnames_aliases(@"springboard-initial", &initialAliases);
+    BOOL actionAvailable = wuqin_shellxsettingsnames_aliases(@"springboard-action", &actionAliases);
+    NSDictionary *pageAliases = wuqin_shellxsettingsnames_pageAliases(controller);
+    if ([pageAliases isKindOfClass:[NSDictionary class]]) {
+        if (wuqin_shellxsettingsnames_isInitialMenuPage(controller)) {
+            initialAliases = pageAliases;
+            initialAvailable = YES;
+        } else if (wuqin_shellxsettingsnames_isActionMenuPage(controller)) {
+            actionAliases = pageAliases;
+            actionAvailable = YES;
+        }
+    }
+    return wuqin_shellxsettingsnames_resolve(hello, initialAliases, initialAvailable,
+                                             actionAliases, actionAvailable,
+                                             WuqinShellXSettingsNamesSharedScope);
+}
+
+// Called on every cell build and after a native reload of either menu page.
+// If SHELLX edited a row's alias, its `items` array now differs from the
+// aliases seen at page appearance, so re-read both menu sources and re-resolve
+// immediately instead of reusing the stale display map cached at viewDidAppear.
 static NSDictionary *wuqin_shellxsettingsnames_displayForMenu(id controller) {
     NSDictionary *shown = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
     NSDictionary *hello = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineNamesKey);
     BOOL valid = [objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
     if (!valid || ![hello isKindOfClass:[NSDictionary class]]) return shown;
     NSDictionary *aliases = wuqin_shellxsettingsnames_pageAliases(controller);
+    if (![aliases isKindOfClass:[NSDictionary class]]) return shown;
     NSDictionary *lastAliases = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesLastAliasesKey);
     if ([shown isKindOfClass:[NSDictionary class]] && [lastAliases isKindOfClass:[NSDictionary class]] &&
         [lastAliases isEqualToDictionary:aliases]) return shown;
-    NSDictionary *display = wuqin_shellxsettingsnames_resolve(
-        hello, aliases, WuqinShellXSettingsNamesSharedScope, YES);
+    NSDictionary *display = wuqin_shellxsettingsnames_menuDisplay(hello, controller);
     objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey,
                              display, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesLastAliasesKey,
@@ -395,8 +495,7 @@ static void wuqin_shellxsettingsnames_refreshVisiblePagesWithNames(NSDictionary 
             object_getClass(menu) != WuqinShellXSettingsNamesMenuClass) continue;
         NSDictionary *baseline = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineNamesKey);
         BOOL baselineValid = [objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
-        NSDictionary *display = wuqin_shellxsettingsnames_resolve(
-            names, wuqin_shellxsettingsnames_pageAliases(menu), WuqinShellXSettingsNamesSharedScope, YES);
+        NSDictionary *display = wuqin_shellxsettingsnames_menuDisplay(names, menu);
         NSDictionary *shown = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesPageNamesKey);
         if (baselineValid && !wuqin_shellxsettingsnames_snapshotChangedForPage(names, baseline, baselineValid) &&
             [display isEqualToDictionary:shown ?: @{}]) continue;
@@ -514,8 +613,8 @@ static void wuqin_shellxsettingsnames_menuAppear(id self, SEL cmd, BOOL animated
     NSDictionary *baseline = nil;
     BOOL baselineValid = wuqin_shellxsettingsnames_read(&baseline);
     NSUInteger appearance = wuqin_shellxsettingsnames_beginAppearance(self, baseline, baselineValid);
-    if (baselineValid) wuqin_shellxsettingsnames_applyMenuNames(self, wuqin_shellxsettingsnames_resolve(
-        baseline, wuqin_shellxsettingsnames_pageAliases(self), WuqinShellXSettingsNamesSharedScope, YES));
+    if (baselineValid) wuqin_shellxsettingsnames_applyMenuNames(
+        self, wuqin_shellxsettingsnames_menuDisplay(baseline, self));
     wuqin_shellxsettingsnames_requestRefresh(self, appearance, baseline, baselineValid, 0);
 }
 
