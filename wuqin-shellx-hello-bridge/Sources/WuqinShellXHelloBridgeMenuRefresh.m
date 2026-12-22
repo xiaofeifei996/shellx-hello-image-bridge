@@ -114,7 +114,7 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
     NSDictionary<NSString *, NSString *> *actionAliases = nil;
     BOOL aliasesAvailable = wuqin_shellxsettingsnames_aliases(@"springboard-action", &actionAliases);
     NSDictionary *actionNames = wuqin_shellxsettingsnames_resolve(
-        names, actionAliases, @"springboard-action", aliasesAvailable);
+        names, actionAliases, wuqin_shellxsettingsnames_sharedScope(), aliasesAvailable);
     for (NSUInteger i = 0; i < ids.count; i++) {
         NSString *candidate = ids[i];
         if (!WuqinHelloActionIdentifier(candidate) || [bars[i] unsignedIntegerValue] != 1) continue;

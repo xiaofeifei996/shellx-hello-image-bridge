@@ -400,7 +400,7 @@ static void InstallNames(void) {
     RegisterPage("SSPluginsListController", NO);
     RegisterPage("SSMenuOrderController", NO);
     wuqin_shellxhellobridge_installSettingsNames();
-    Check(HookCalls == 3, "list, menu cell and menu appear hooks install");
+    Check(HookCalls == 4, "list, menu cell, menu reload and menu appear hooks install");
     Check(EventCount([@"register:" stringByAppendingString:@WUQIN_SHELLX_METADATA_COMPLETED]) == 1,
           "Preferences registers completion before any request");
 }
@@ -412,6 +412,31 @@ static void TestSnapshotRows(void) {
     Check([Events indexOfObject:@"original-menu"] < [Events indexOfObject:@"post:" WUQIN_SHELLX_METADATA_REQUEST],
           "menu original viewDidAppear runs before request");
     CheckLabels(menu);
+    Check([StateDomain[@"com.wuqin.shellxhellobridge.namestate"][@"action-menu"] isKindOfClass:[NSDictionary class]],
+          "Preferences menu page stores state in the shared action-menu scope");
+    // Editing a Hello alias on this page must update the visible row at once.
+    NSMutableArray *editOne = [NSMutableArray array];
+    for (NSUInteger i = 0; i < menu.items.count; i++) {
+        NSMutableDictionary *item = [NSMutableDictionary dictionaryWithDictionary:menu.items[i]];
+        if (i == 0) item[@"customName"] = @"实时一";
+        [editOne addObject:item];
+    }
+    menu.items = [editOne copy];
+    [menu reloadSpecifiers];
+    Check([menu.tableView.visibleCells[0].textLabel.text isEqual:@"实时一"],
+          "SHELLX alias edit refreshes the current menu row without re-entering");
+    UITableViewCell *editedCell = [menu tableView:menu.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:0]];
+    Check([editedCell.textLabel.text isEqual:@"实时一"], "rebuilt cell shows the edited alias");
+    Check([menu.tableView.visibleCells[1].textLabel.text isEqual:@"旧二"], "other rows keep their aliases");
+    NSMutableArray *restoreOne = [NSMutableArray array];
+    for (NSUInteger i = 0; i < menu.items.count; i++) {
+        NSMutableDictionary *item = [NSMutableDictionary dictionaryWithDictionary:menu.items[i]];
+        if (i == 0) item[@"customName"] = @"旧一";
+        [restoreOne addObject:item];
+    }
+    menu.items = [restoreOne copy];
+    [menu reloadSpecifiers];
+    Check([menu.tableView.visibleCells[0].textLabel.text isEqual:@"旧一"], "restoring the alias updates in place too");
     NSUInteger openedAfterAppear = Opens;
     [menu tableView:menu.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:5]];
     Check(Opens == openedAfterAppear, "cell factory performs no snapshot IO");
@@ -531,7 +556,7 @@ static void TestNamesABIGuards(BOOL badList, BOOL badMenu) {
         class_addMethod(menu, @selector(tableView:cellForRowAtIndexPath:), (IMP)Sync, "v@:");
     }
     wuqin_shellxhellobridge_installSettingsNames();
-    unsigned expected = badList ? 2 : (badMenu ? 1 : 3);
+    unsigned expected = badList ? 3 : (badMenu ? 1 : 4);
     Check(HookCalls == expected, "incompatible names ABI is rejected without unsafe call");
 }
 static void TestSpringBoard(void) {
@@ -604,6 +629,8 @@ static void TestPerAction(void) {
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
     CheckActionBar(area, @[@"别1", @"别2", @"别3", @"别4"]);
     CheckInitialBarHidden(area);
+    Check([StateDomain[@"com.wuqin.shellxhellobridge.namestate"][@"action-menu"] isKindOfClass:[NSDictionary class]],
+          "SpringBoard action menu uses the shared action-menu state scope");
     // Hello changes action 2 only: only action 2 shows the new Hello name.
     Write(@[Row(1, @"看一"), Row(2, @"新二"), Row(3, @"看三"), Row(4, @"看四")]);
     ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));

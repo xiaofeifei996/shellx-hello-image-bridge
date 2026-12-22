@@ -23,6 +23,14 @@
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
 static NSString * const WuqinShellXSettingsNamesAliasPreference = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist";
 static NSString * const WuqinShellXSettingsNamesStateDomain = @"com.wuqin.shellxhellobridge.namestate";
+// The Preferences action-menu page and SpringBoard's action menu now share
+// this single record instead of keeping separate "prefs-menu" and
+// "springboard-action" copies that could disagree.
+static NSString * const WuqinShellXSettingsNamesSharedScope = @"action-menu";
+
+NSString *wuqin_shellxsettingsnames_sharedScope(void) {
+    return WuqinShellXSettingsNamesSharedScope;
+}
 static const NSUInteger WuqinShellXSettingsNamesMaxBytes = 512 * 1024;
 static id WuqinShellXSettingsNamesBundleObserver;
 static int WuqinShellXSettingsNamesCompletionToken;
@@ -123,10 +131,18 @@ BOOL wuqin_shellxsettingsnames_aliases(NSString *scope,
 // preference key is ever touched.
 static NSDictionary *wuqin_shellxsettingsnames_read_state(NSString *scope) {
     CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
-    CFStringRef key = (__bridge CFStringRef)scope;
     (void)CFPreferencesAppSynchronize(domain);
-    id value = (__bridge_transfer id)CFPreferencesCopyAppValue(key, domain);
-    return [value isKindOfClass:[NSDictionary class]] ? value : @{};
+    id value = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)scope, domain);
+    if ([value isKindOfClass:[NSDictionary class]]) return value;
+    // Upgrade path from 1.0.0-34 and earlier: adopt the first legacy per-page
+    // record (Preferences first) until the shared record has been written.
+    if ([scope isEqualToString:WuqinShellXSettingsNamesSharedScope]) {
+        for (NSString *legacy in @[@"prefs-menu", @"springboard-action"]) {
+            id old = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)legacy, domain);
+            if ([old isKindOfClass:[NSDictionary class]]) return old;
+        }
+    }
+    return @{};
 }
 
 static void wuqin_shellxsettingsnames_write_state(NSDictionary *records, NSString *scope) {
@@ -283,11 +299,35 @@ static NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_pageAlias
 static Class WuqinShellXSettingsNamesListClass;
 static Class WuqinShellXSettingsNamesMenuClass;
 static char WuqinShellXSettingsNamesPageNamesKey;
+static char WuqinShellXSettingsNamesLastAliasesKey;
+static void (*WuqinShellXSettingsNamesMenuReloadSpecifiers)(id, SEL);
+
+// Called on every cell build and after a native reload of the action-menu
+// page. If SHELLX edited a row's alias, its `items` array now differs from the
+// aliases seen at page appearance, so re-resolve immediately instead of
+// reusing the stale display map cached at viewDidAppear.
+static NSDictionary *wuqin_shellxsettingsnames_displayForMenu(id controller) {
+    NSDictionary *shown = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
+    NSDictionary *hello = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineNamesKey);
+    BOOL valid = [objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
+    if (!valid || ![hello isKindOfClass:[NSDictionary class]]) return shown;
+    NSDictionary *aliases = wuqin_shellxsettingsnames_pageAliases(controller);
+    NSDictionary *lastAliases = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesLastAliasesKey);
+    if ([shown isKindOfClass:[NSDictionary class]] && [lastAliases isKindOfClass:[NSDictionary class]] &&
+        [lastAliases isEqualToDictionary:aliases]) return shown;
+    NSDictionary *display = wuqin_shellxsettingsnames_resolve(
+        hello, aliases, WuqinShellXSettingsNamesSharedScope, YES);
+    objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey,
+                             display, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesLastAliasesKey,
+                             aliases, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return display;
+}
 
 static UITableViewCell *wuqin_shellxsettingsnames_cell(id self, SEL cmd, UITableView *table, NSIndexPath *indexPath) {
     UITableViewCell *cell = WuqinShellXSettingsNamesMenuCell(self, cmd, table, indexPath);
     if ([NSThread isMainThread] && object_getClass(self) == WuqinShellXSettingsNamesMenuClass) {
-        NSDictionary *names = objc_getAssociatedObject(self, &WuqinShellXSettingsNamesPageNamesKey);
+        NSDictionary *names = wuqin_shellxsettingsnames_displayForMenu(self);
         wuqin_shellxsettingsnames_title(self, cell, indexPath, names, nil);
     }
     return cell;
@@ -305,11 +345,24 @@ static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controlle
     NSDictionary *previous = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
     objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey,
                              names, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesLastAliasesKey,
+                             wuqin_shellxsettingsnames_pageAliases(controller), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UITableView *table = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(tableView));
     if (![table isKindOfClass:[UITableView class]]) return;
     // Change only existing labels, preserving native items, aliases and editing state.
     for (UITableViewCell *cell in table.visibleCells)
         wuqin_shellxsettingsnames_title(controller, cell, [table indexPathForCell:cell], names, previous);
+}
+
+// SHELLX rebuilds its own specifiers after an alias edit. Re-apply the freshly
+// resolved names right after that reload so the current page updates in place
+// without navigating back and re-entering.
+static void wuqin_shellxsettingsnames_menuReloadSpecifiers(id self, SEL cmd) {
+    WuqinShellXSettingsNamesMenuReloadSpecifiers(self, cmd);
+    if (![NSThread isMainThread] || object_getClass(self) != WuqinShellXSettingsNamesMenuClass) return;
+    NSDictionary *display = wuqin_shellxsettingsnames_displayForMenu(self);
+    if ([display isKindOfClass:[NSDictionary class]])
+        wuqin_shellxsettingsnames_applyMenuNames(self, display);
 }
 
 static BOOL wuqin_shellxsettingsnames_snapshotChangedForPage(NSDictionary *current,
@@ -343,7 +396,7 @@ static void wuqin_shellxsettingsnames_refreshVisiblePagesWithNames(NSDictionary 
         NSDictionary *baseline = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineNamesKey);
         BOOL baselineValid = [objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
         NSDictionary *display = wuqin_shellxsettingsnames_resolve(
-            names, wuqin_shellxsettingsnames_pageAliases(menu), @"prefs-menu", YES);
+            names, wuqin_shellxsettingsnames_pageAliases(menu), WuqinShellXSettingsNamesSharedScope, YES);
         NSDictionary *shown = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesPageNamesKey);
         if (baselineValid && !wuqin_shellxsettingsnames_snapshotChangedForPage(names, baseline, baselineValid) &&
             [display isEqualToDictionary:shown ?: @{}]) continue;
@@ -462,7 +515,7 @@ static void wuqin_shellxsettingsnames_menuAppear(id self, SEL cmd, BOOL animated
     BOOL baselineValid = wuqin_shellxsettingsnames_read(&baseline);
     NSUInteger appearance = wuqin_shellxsettingsnames_beginAppearance(self, baseline, baselineValid);
     if (baselineValid) wuqin_shellxsettingsnames_applyMenuNames(self, wuqin_shellxsettingsnames_resolve(
-        baseline, wuqin_shellxsettingsnames_pageAliases(self), @"prefs-menu", YES));
+        baseline, wuqin_shellxsettingsnames_pageAliases(self), WuqinShellXSettingsNamesSharedScope, YES));
     wuqin_shellxsettingsnames_requestRefresh(self, appearance, baseline, baselineValid, 0);
 }
 
@@ -504,8 +557,15 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
             WuqinShellXSettingsNamesMenuClass = cls;
             if (!WuqinShellXSettingsNamesMenuCell)
                 MSHookMessageEx(cls, cell, (IMP)wuqin_shellxsettingsnames_cell, (IMP *)&WuqinShellXSettingsNamesMenuCell);
-            if (WuqinShellXSettingsNamesMenuCell)
+            if (WuqinShellXSettingsNamesMenuCell) {
+                SEL reload = NSSelectorFromString(@"reloadSpecifiers");
+                if (!WuqinShellXSettingsNamesMenuReloadSpecifiers &&
+                    wuqin_shellxsettingsnames_signature(cls, reload, "v", 2, NULL, NULL)) {
+                    MSHookMessageEx(cls, reload, (IMP)wuqin_shellxsettingsnames_menuReloadSpecifiers,
+                                    (IMP *)&WuqinShellXSettingsNamesMenuReloadSpecifiers);
+                }
                 MSHookMessageEx(cls, appear, (IMP)wuqin_shellxsettingsnames_menuAppear, (IMP *)&WuqinShellXSettingsNamesMenuAppear);
+            }
         }
     }
     return WuqinShellXSettingsNamesListAppear && WuqinShellXSettingsNamesMenuAppear;

@@ -143,8 +143,21 @@ check('wuqin_shellxsettingsnames_resolve(' in MENU_REFRESH and
       'scopes = @[@"springboard-initial", @"springboard-action"]' not in MENU_REFRESH,
       'SpringBoard action bar uses the action-specific resolver')
 check('BOOL aliasesAvailable = wuqin_shellxsettingsnames_aliases(' in MENU_REFRESH and
-      'names, actionAliases, @"springboard-action", aliasesAvailable)' in MENU_REFRESH,
+      'names, actionAliases, wuqin_shellxsettingsnames_sharedScope(), aliasesAvailable)' in MENU_REFRESH,
       'unreadable SHELLX aliases are not treated as cleared on SpringBoard')
+check('NSString *wuqin_shellxsettingsnames_sharedScope(void)' in SETTINGS_NAMES and
+      'NSString *wuqin_shellxsettingsnames_sharedScope(void)' in HEADER and
+      'static NSString * const WuqinShellXSettingsNamesSharedScope = @"action-menu"' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_pageAliases(menu), WuqinShellXSettingsNamesSharedScope, YES)' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_pageAliases(self), WuqinShellXSettingsNamesSharedScope, YES)' in SETTINGS_NAMES and
+      'for (NSString *legacy in @[@"prefs-menu", @"springboard-action"])' in SETTINGS_NAMES,
+      'Preferences and SpringBoard share one action-menu state record with legacy migration')
+check('NSDictionary *names = wuqin_shellxsettingsnames_displayForMenu(self);' in SETTINGS_NAMES and
+      'static NSDictionary *wuqin_shellxsettingsnames_displayForMenu(id controller)' in SETTINGS_NAMES and
+      '[lastAliases isEqualToDictionary:aliases]' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_menuReloadSpecifiers(id self, SEL cmd)' in SETTINGS_NAMES and
+      'MSHookMessageEx(cls, reload, (IMP)wuqin_shellxsettingsnames_menuReloadSpecifiers' in SETTINGS_NAMES,
+      'SHELLX alias edits re-resolve on cell build and native menu reload without re-entering')
 check('BOOL wuqin_shellxsettingsnames_aliases(NSString *scope' in SETTINGS_NAMES and
       'BOOL aliasesAvailable) {' in SETTINGS_NAMES and
       'if (!aliasesAvailable && !record)' in SETTINGS_NAMES and
