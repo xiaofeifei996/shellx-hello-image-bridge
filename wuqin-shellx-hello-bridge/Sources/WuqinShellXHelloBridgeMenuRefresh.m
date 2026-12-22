@@ -111,19 +111,17 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
     NSDictionary *names = nil;
     (void)wuqin_shellxsettingsnames_read(&names);
     if (![names isKindOfClass:NSDictionary.class]) names = @{};
-    NSMutableDictionary *aliasesByMenu = [NSMutableDictionary dictionary];
+    NSDictionary *initialAliases = nil;
+    NSDictionary *actionAliases = nil;
+    BOOL initialAliasesAvailable = wuqin_shellxsettingsnames_readMenuAliases(@"AreaInitialMenuConfig", &initialAliases);
+    BOOL actionAliasesAvailable = wuqin_shellxsettingsnames_readMenuAliases(@"AreaActionMenuConfig", &actionAliases);
+    NSDictionary *sharedAliases = wuqin_shellxsettingsnames_resolveSharedAliases(
+        initialAliasesAvailable ? initialAliases : nil,
+        actionAliasesAvailable ? actionAliases : nil);
     for (NSUInteger i = 0; i < ids.count; i++) {
         NSDictionary *record = labelRecords[i];
-        NSString *menuKey = record[@"menuKey"];
-        NSDictionary *aliases = aliasesByMenu[menuKey];
-        if (!aliases) {
-            NSDictionary *loaded = nil;
-            if (!wuqin_shellxsettingsnames_readMenuAliases(menuKey, &loaded)) loaded = @{};
-            aliases = loaded ?: @{};
-            aliasesByMenu[menuKey] = aliases;
-        }
         NSString *identifier = [ids[i] isKindOfClass:[NSString class]] ? ids[i] : nil;
-        NSString *name = aliases[identifier];
+        NSString *name = sharedAliases[identifier];
         if (![name isKindOfClass:[NSString class]] || !name.length) name = names[identifier];
         UILabel *label = record[@"label"];
         if (name && [label isKindOfClass:UILabel.class] && ![label.text isEqualToString:name])

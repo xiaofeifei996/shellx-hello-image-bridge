@@ -137,6 +137,16 @@ check('id alias = item[@"customName"];' in SETTINGS_NAMES and
 check('wuqin_shellxsettingsnames_readMenuAliases' in HEADER and
       'AreaInitialMenuConfig' in MENU_REFRESH and 'AreaActionMenuConfig' in MENU_REFRESH,
       'SpringBoard reads aliases separately for both native menu bars')
+check('wuqin_shellxsettingsnames_resolveSharedAliases' in MENU_REFRESH and
+      'sharedAliases[identifier]' in MENU_REFRESH,
+      'both SpringBoard menu bars render one shared per-action alias')
+check('shared-menu-aliases-v1' in SETTINGS_NAMES and
+      'CFPreferencesSetAppValue' in SETTINGS_NAMES and
+      'initialChanged' in SETTINGS_NAMES and 'actionChanged' in SETTINGS_NAMES,
+      'plugin-owned state tracks the last edited menu per action')
+check('O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK' in SETTINGS_NAMES and
+      'CFPreferencesSetAppValue' not in MENU_REFRESH and 'writeMenuAliases' not in MENU_REFRESH,
+      'shared title refresh is display-only and never writes SHELLX alias rows')
 check('snapshotConfirmsTrackedNameChange' in SETTINGS_NAMES and
       'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
       'any Hello action name change cancels delayed retries')

@@ -29,5 +29,11 @@ BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **outpu
 // Hello action identifier -> non-empty SHELLX customName.
 BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
                                                 NSDictionary<NSString *, NSString *> **output);
+// Merge the two read-only SHELLX menu alias maps into one display-only name
+// map. The last changed menu wins per action; simultaneous changes prefer the
+// action menu. Only this tweak's small arbitration state is persisted.
+NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolveSharedAliases(
+    NSDictionary<NSString *, NSString *> *initialAliases,
+    NSDictionary<NSString *, NSString *> *actionAliases);
 
 #endif

@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix="wuqin-names-runtime-") as temp_dir:
         [
             "xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-fblocks",
             "-Wall", "-Wextra", "-Werror", "-DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1",
-            "-I", str(INCLUDE), "-framework", "Foundation",
+            "-I", str(INCLUDE), "-framework", "Foundation", "-framework", "CoreFoundation",
             str(ROOT / "scripts/test_names_runtime.m"), "-o", str(executable),
         ], cwd=ROOT, check=True,
     )

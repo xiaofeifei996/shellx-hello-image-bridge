@@ -1,6 +1,7 @@
 // Host-only fixture: compile this translation unit, not separate adapter copies.
 // Production .m files are included below without rewriting their implementation.
 #import <Foundation/Foundation.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -21,6 +22,7 @@ static NSMutableArray<NSString *> *Events;
 static NSMutableArray<NSDictionary *> *Jobs;
 static NSMutableDictionary<NSNumber *, NSDictionary *> *Observers;
 static NSMutableDictionary<NSString *, id> *PreferencesDomain;
+static NSMutableDictionary<NSString *, NSMutableDictionary *> *StateDomain;
 static double Clock;
 static int NextToken;
 static BOOL NilPath, NilManager, ThrowManager, NilCell;
@@ -120,8 +122,30 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
     HookCalls++;
 }
 
+// Test-only stand-ins for the tiny app-preference state shared by the two
+// injected processes. Production SHELLX plist access remains read-only.
+static Boolean FixtureStateSynchronize(CFStringRef domain) {
+    return domain && StateDomain[(__bridge NSString *)domain] != nil;
+}
+static CFPropertyListRef FixtureStateCopy(CFStringRef key, CFStringRef domain) {
+    NSString *d = domain ? (__bridge NSString *)domain : @"";
+    NSString *k = key ? (__bridge NSString *)key : @"";
+    id value = StateDomain[d][k];
+    return value ? CFRetain((__bridge CFTypeRef)value) : NULL;
+}
+static void FixtureStateSet(CFStringRef key, CFPropertyListRef value, CFStringRef domain) {
+    NSString *d = domain ? (__bridge NSString *)domain : @"";
+    NSString *k = key ? (__bridge NSString *)key : @"";
+    if (!StateDomain[d]) StateDomain[d] = [NSMutableDictionary dictionary];
+    if (value) StateDomain[d][k] = (__bridge id)value;
+    else [StateDomain[d] removeObjectForKey:k];
+}
+
 // Import system headers before these substitutions so only adapter calls are
 // intercepted. In particular no real Darwin notification is ever emitted.
+#define CFPreferencesAppSynchronize FixtureStateSynchronize
+#define CFPreferencesCopyAppValue FixtureStateCopy
+#define CFPreferencesSetAppValue FixtureStateSet
 #define dispatch_async FixtureAsync
 #define dispatch_after FixtureAfter
 #define dispatch_time FixtureTime
@@ -134,6 +158,9 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 #undef dispatch_time
 #undef CFAbsoluteTimeGetCurrent
 #undef open
+#undef CFPreferencesAppSynchronize
+#undef CFPreferencesCopyAppValue
+#undef CFPreferencesSetAppValue
 
 @implementation UILabel
 @end
@@ -333,14 +360,42 @@ static void ConfigureOldAliases(void) {
         format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     Check([data writeToFile:AliasPath atomically:YES], "write native SHELLX alias plist");
 }
+static void PersistAliases(void) {
+    NSDictionary *prefs = @{
+        @"AreaActionMenuConfig": PreferencesDomain[@"AreaActionMenuConfig"] ?: @[],
+        @"AreaInitialMenuConfig": PreferencesDomain[@"AreaInitialMenuConfig"] ?: @[]
+    };
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:prefs
+        format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
+    Check([data writeToFile:AliasPath atomically:YES], "persist changed native SHELLX aliases");
+}
+static void SetAlias(NSString *menuKey, NSUInteger action, NSString *name) {
+    NSMutableArray *rows = [PreferencesDomain[menuKey] mutableCopy];
+    NSString *identifier = [@"plugin_" stringByAppendingString:Hello(action)];
+    for (NSUInteger i = 0; i < rows.count; i++) {
+        if (![rows[i][@"id"] isEqual:identifier]) continue;
+        NSMutableDictionary *row = [rows[i] mutableCopy];
+        if (name.length) row[@"customName"] = name;
+        else [row removeObjectForKey:@"customName"];
+        rows[i] = [row copy];
+        break;
+    }
+    PreferencesDomain[menuKey] = [rows copy];
+    PersistAliases();
+}
+static void CheckPair(FixtureWindow *area, NSUInteger action, NSString *expected, const char *label) {
+    NSUInteger index = action - 1;
+    Check([area.actionStack.arrangedSubviews[index].titleLabel.text isEqual:expected] &&
+          [area.initialBottomBar.arrangedSubviews[3 - index].titleLabel.text isEqual:expected], label);
+}
 static void CheckSpringBoardTitles(FixtureWindow *area) {
     NSArray *actionExpected = @[@"动作别名1", @"动作别名2", @"动作别名3", @"四"];
-    NSArray *initialExpected = @[@"初始别名1", @"初始别名2", @"初始别名3", @"四"];
+    NSArray *initialExpected = @[@"动作别名1", @"动作别名2", @"动作别名3", @"四"];
     for (NSUInteger i = 0; i < actionExpected.count; i++) {
         Check([area.actionStack.arrangedSubviews[i].titleLabel.text isEqual:actionExpected[i]],
-              "action bar reads its own SHELLX aliases and Hello fallback");
+              "action bar uses shared SHELLX alias and Hello fallback");
         Check([area.initialBottomBar.arrangedSubviews[3 - i].titleLabel.text isEqual:initialExpected[i]],
-              "initial bar reads its own SHELLX aliases and Hello fallback");
+              "initial bar uses same shared alias and Hello fallback");
     }
     NSDictionary *entry = PreferencesDomain[@"AreaActionMenuConfig"][2];
     Check([entry[@"enabled"] isEqual:@YES] && [entry[@"customIconPath"] isEqual:@"icon.png"] &&
@@ -464,6 +519,49 @@ static void TestSpringBoard(void) {
     Check([Events indexOfObject:@"native-sync"] < [Events indexOfObject:@"native-area-reload"],
           "sync happens before UI rebuild");
     CheckSpringBoardTitles(area);
+    // Editing one native menu changes only that plist. The next SpringBoard
+    // rebuild shows that action's latest alias in both menu bars.
+    SetAlias(@"AreaInitialMenuConfig", 1, @"初始改名一");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 1, @"初始改名一", "initial-menu alias edit is mirrored into both displayed bars");
+    SetAlias(@"AreaActionMenuConfig", 1, @"控制改名一");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 1, @"控制改名一", "action-menu alias edit is mirrored into both displayed bars");
+    SetAlias(@"AreaInitialMenuConfig", 2, @"初始改名二");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 2, @"初始改名二", "action 2 initial edit is synchronized independently");
+    SetAlias(@"AreaActionMenuConfig", 2, @"控制改名二");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 2, @"控制改名二", "action 2 control edit is synchronized independently");
+    SetAlias(@"AreaInitialMenuConfig", 3, @"初始改名三");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 3, @"初始改名三", "action 3 initial edit is synchronized independently");
+    SetAlias(@"AreaActionMenuConfig", 3, @"控制改名三");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 3, @"控制改名三", "action 3 control edit is synchronized independently");
+    SetAlias(@"AreaInitialMenuConfig", 4, @"初始改名四");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 4, @"初始改名四", "action 4 initial edit is synchronized independently");
+    SetAlias(@"AreaActionMenuConfig", 4, @"控制改名四");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 4, @"控制改名四", "action 4 control edit is synchronized independently");
+    SetAlias(@"AreaInitialMenuConfig", 4, @"同时初始四");
+    SetAlias(@"AreaActionMenuConfig", 4, @"同时控制四");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 4, @"同时控制四", "simultaneous changes prefer action menu");
+    Check([@"invalid plist" writeToFile:AliasPath atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+          "write temporarily invalid alias plist");
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    CheckPair(area, 4, @"同时控制四", "unreadable alias config preserves last shared display value");
+    PersistAliases();
+    SetAlias(@"AreaActionMenuConfig", 1, nil);
+    ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI"));
+    Check([area.actionStack.arrangedSubviews[0].titleLabel.text isEqual:@"一"] &&
+          [area.initialBottomBar.arrangedSubviews[3].titleLabel.text isEqual:@"一"],
+          "cleared winning alias falls back on both bars without stale name");
+    Check([PreferencesDomain[@"AreaInitialMenuConfig"][3][@"customName"] isEqual:@"初始改名一"] &&
+          PreferencesDomain[@"AreaActionMenuConfig"][0][@"customName"] == nil,
+          "display sync never rewrites either SHELLX menu configuration");
     SyncCalls = 0; notify_post(WUQIN_SHELLX_METADATA_REQUEST);
     notify_post(WUQIN_SHELLX_METADATA_REQUEST); notify_post(WUQIN_SHELLX_METADATA_REQUEST);
     Advance(0.01);
@@ -498,6 +596,7 @@ int main(int argc, char **argv) {
         Mode = argc > 1 ? [NSString stringWithUTF8String:argv[1]] : @"snapshot";
         Events = [NSMutableArray array]; Jobs = [NSMutableArray array];
         Observers = [NSMutableDictionary dictionary]; PreferencesDomain = [NSMutableDictionary dictionary];
+        StateDomain = [NSMutableDictionary dictionary];
         Directory = NSTemporaryDirectory();
         Snapshot = [Directory stringByAppendingPathComponent:
                     [NSString stringWithFormat:@"wuqin-names-%d.plist", getpid()]];

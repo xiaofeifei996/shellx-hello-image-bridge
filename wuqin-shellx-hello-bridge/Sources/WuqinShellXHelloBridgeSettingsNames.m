@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreFoundation/CoreFoundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -21,6 +22,8 @@
 // It never opens a screenshot or changes menu selections and aliases.
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
 static NSString * const WuqinShellXSettingsNamesPreferences = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist";
+static NSString * const WuqinShellXSettingsNamesStateDomain = @"com.wuqin.shellxhellobridge.namestate";
+static NSString * const WuqinShellXSettingsNamesStateKey = @"shared-menu-aliases-v1";
 static const NSUInteger WuqinShellXSettingsNamesMaxBytes = 512 * 1024;
 static id WuqinShellXSettingsNamesBundleObserver;
 static int WuqinShellXSettingsNamesCompletionToken;
@@ -125,6 +128,72 @@ BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
     }
     *output = [aliases copy];
     return YES;
+}
+
+static NSDictionary *wuqin_shellxsettingsnames_sharedAliasState(void) {
+    CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
+    CFStringRef key = (__bridge CFStringRef)WuqinShellXSettingsNamesStateKey;
+    (void)CFPreferencesAppSynchronize(domain);
+    id value = (__bridge_transfer id)CFPreferencesCopyAppValue(key, domain);
+    return [value isKindOfClass:[NSDictionary class]] ? value : @{};
+}
+
+static void wuqin_shellxsettingsnames_writeSharedAliasState(NSDictionary *state) {
+    CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
+    CFStringRef key = (__bridge CFStringRef)WuqinShellXSettingsNamesStateKey;
+    CFPreferencesSetAppValue(key, (__bridge CFPropertyListRef)(state ?: @{}), domain);
+    (void)CFPreferencesAppSynchronize(domain);
+}
+
+// Both SHELLX menu configurations remain untouched. A per-action record keeps
+// each menu's prior alias so the changed side can be detected on next display.
+// If both sides change between reads, AreaActionMenuConfig is the stable tie-break.
+NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolveSharedAliases(
+    NSDictionary<NSString *, NSString *> *initialAliases,
+    NSDictionary<NSString *, NSString *> *actionAliases) {
+    BOOL initialAvailable = [initialAliases isKindOfClass:[NSDictionary class]];
+    BOOL actionAvailable = [actionAliases isKindOfClass:[NSDictionary class]];
+    NSDictionary *oldState = wuqin_shellxsettingsnames_sharedAliasState();
+    NSMutableDictionary *newState = [NSMutableDictionary dictionaryWithDictionary:oldState];
+    NSMutableDictionary *shared = [NSMutableDictionary dictionary];
+    for (NSUInteger action = 1; action <= 4; action++) {
+        NSString *identifier = [NSString stringWithFormat:@"cn.zqbb.snapper3.plugin.ai.action.%lu", (unsigned long)action];
+        NSDictionary *record = [oldState[identifier] isKindOfClass:[NSDictionary class]] ? oldState[identifier] : nil;
+        NSString *oldInitial = [record[@"initial"] isKindOfClass:[NSString class]] ? record[@"initial"] : nil;
+        NSString *oldAction = [record[@"action"] isKindOfClass:[NSString class]] ? record[@"action"] : nil;
+        id initialValue = initialAvailable ? initialAliases[identifier] : oldInitial;
+        id actionValue = actionAvailable ? actionAliases[identifier] : oldAction;
+        NSString *initial = [initialValue isKindOfClass:[NSString class]] ? initialValue : @"";
+        NSString *actionName = [actionValue isKindOfClass:[NSString class]] ? actionValue : @"";
+        BOOL initialChanged = record && initialAvailable && oldInitial && ![oldInitial isEqualToString:initial];
+        BOOL actionChanged = record && actionAvailable && oldAction && ![oldAction isEqualToString:actionName];
+        NSString *winner = nil;
+        if (!record) {
+            if (actionAvailable && actionName.length) winner = @"action";
+            else if (initialAvailable && initial.length) winner = @"initial";
+            else winner = actionAvailable ? @"action" : @"initial";
+        } else if (initialChanged && !actionChanged) {
+            winner = @"initial";
+        } else if (actionChanged) {
+            winner = @"action";
+        } else {
+            winner = [record[@"winner"] isEqual:@"initial"] ? @"initial" : @"action";
+        }
+        NSString *chosen = nil;
+        BOOL winnerAvailable = [winner isEqualToString:@"initial"] ? initialAvailable : actionAvailable;
+        if (winnerAvailable) chosen = [winner isEqualToString:@"initial"] ? initial : actionName;
+        else if ([record[@"shared"] isKindOfClass:[NSString class]]) chosen = record[@"shared"];
+        // If the source is temporarily unreadable, retain its last displayed
+        // value. A valid empty alias from the winning source is different: it
+        // intentionally clears both displays back to Hello's current title.
+        if (chosen) shared[identifier] = chosen;
+        if (initialAvailable || actionAvailable) {
+            newState[identifier] = @{ @"initial": initial, @"action": actionName,
+                                      @"winner": winner ?: @"action", @"shared": chosen ?: @"" };
+        }
+    }
+    if (![oldState isEqualToDictionary:newState]) wuqin_shellxsettingsnames_writeSharedAliasState(newState);
+    return [shared copy];
 }
 
 static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell, NSIndexPath *indexPath,

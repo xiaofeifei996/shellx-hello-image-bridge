@@ -12,7 +12,7 @@ SpringBoard 仍由 SHELLX 11.3 原生 `SHELLXPluginManager syncPluginsToSettings
 
 现在 Preferences 打开 SHELLX 插件列表或菜单排序页时，会先呈现本地已有快照，再通过固定的 metadata-only Darwin 唤醒请求 SpringBoard 同步。SpringBoard 主线程按 ABI 守卫调用原生同步，并通知 Preferences 重新读取；请求合并、节流，页面重试次数有上限。通知不包含路径、偏好值、图片或 URL，也不打开截图 UI。若快照读取短暂失败，菜单排序页保留最后一次有效名称。
 
-插件列表使用 SHELLX 的原生 `reloadSpecifiers` 重建；菜单排序页和 SpringBoard 的 `initialBottomBar`、`actionStack` 都读取 SHELLX 原生 `com.iosdump.screenshotshell.plist` 中对应菜单的 `customName`。非空 `customName` 始终优先显示为 SHELLX 别名，只有别名为空或不存在时才回退到 Hello 当前名称；action.1–4 使用完全相同的规则。插件只读这些配置，不写回别名、顺序、选择状态或其他原生偏好。Hello 改动任一动作后，当前可见页面收到完成通知即可刷新，不必离开再进入；仍需真机验证 RootHide 跨进程快照可见性、私有控制器 hook、原生列表重读以及改名 getter 的运行时行为；本地编译/host fixture 不代表设备 UI 已验收。
+插件列表使用 SHELLX 的原生 `reloadSpecifiers` 重建；Preferences 菜单排序页仍按其当前 SHELLX 行配置显示。SpringBoard 的 `initialBottomBar` 与 `actionStack` 两栏则读取 SHELLX 原生 `com.iosdump.screenshotshell.plist` 中的 `customName`，并对 action.1–4 逐动作比较两个菜单的上次别名值：哪边的别名发生变化，就把该值（包括清空）作为两栏共用的显示名称；两个来源在同次刷新都改变时，框选控制菜单（`AreaActionMenuConfig`）优先。它只改 SpringBoard 的显示，不写回另一菜单的 SHELLX 配置，故编辑任一菜单后需让 SpringBoard 菜单重建一次，另一栏才显示同步名称。若获胜来源的配置暂时不可读，则保留上次共享显示值；无可用别名时回退到 Hello 当前名称。插件只读 SHELLX 配置，少量仲裁状态存于自己的 CFPreferences 域。Hello 改动任一动作后，当前可见页面收到完成通知即可刷新，不必离开再进入；仍需真机验证 RootHide 跨进程偏好可见性、私有控制器 hook、原生列表重读以及改名 getter 的运行时行为；本地静态检查/host fixture 不代表设备 UI 已验收。
 
 包标识：`com.wuqin.shellxhellobridge`。升级目标是旧图片桥 `com.axs.shellxhellobridge`；控制元数据声明替换旧图片桥及分离启动器 `com.axs.shellxhellolauncher`。安装此合并包时，包管理器可能卸载上述旧包；本轮没有连接或操作手机。
 
