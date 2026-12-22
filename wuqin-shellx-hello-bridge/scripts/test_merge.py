@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = (ROOT / 'Sources/WuqinShellXHelloBridge.m').read_text()
 MENU_REFRESH = (ROOT / 'Sources/WuqinShellXHelloBridgeMenuRefresh.m').read_text()
 SETTINGS_NAMES = (ROOT / 'Sources/WuqinShellXHelloBridgeSettingsNames.m').read_text()
-HEADER = (ROOT / 'Sources/WuqinShellXHelloBridgeMetadata.h').read_text()
 CONTROL = (ROOT / 'control').read_text()
 MAKE = (ROOT / 'Makefile').read_text()
 README = (ROOT / 'README.md').read_text()
@@ -122,66 +121,15 @@ check(list_appear.index('WuqinShellXSettingsNamesListAppear(self, cmd, animated)
 check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shellxsettingsnames_read(' not in SETTINGS_NAMES.split(
       'static UITableViewCell *wuqin_shellxsettingsnames_cell', 1)[1].split('static BOOL', 1)[0],
       'order page reads on entry, not per cell')
-check('WuqinHelloActionIdentifier(identifier)' in SETTINGS_NAMES and
-      'WuqinHelloRowIdentifier(item[@"id"])' in SETTINGS_NAMES and
-      'SettingsNamesAction2' not in SETTINGS_NAMES,
-      'one helper covers Hello actions 1 to 4 with no per-action branch')
-check('wuqin_shellx_alias_preferred' not in SETTINGS_NAMES and
-      'wuqin_shellx_alias_preferred' not in HEADER and
-      'wuqin_shellx_alias_preferred' not in MENU_REFRESH and
-      '> hello + 1.0' not in SETTINGS_NAMES,
-      'file-modification recency rule is gone')
-check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
-      'NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in HEADER,
-      'per-action resolver is shared by both processes')
-check('helloChanged' in SETTINGS_NAMES and 'initialChanged' in SETTINGS_NAMES and
-      'actionChanged' in SETTINGS_NAMES and 'winner = @"hello"' in SETTINGS_NAMES and
-      '@"initial": i ?: @""' in SETTINGS_NAMES and '@"action": a ?: @""' in SETTINGS_NAMES,
-      'each action remembers its own Hello name, both menu aliases and winner')
-check('wuqin_shellxsettingsnames_resolve(' in MENU_REFRESH and
-      'wuqin_shellxsettingsnames_aliases(@"springboard-initial", &initialAliases)' in MENU_REFRESH and
-      'wuqin_shellxsettingsnames_aliases(@"springboard-action", &actionAliases)' in MENU_REFRESH and
-      'names, initialAliases, initialAvailable, actionAliases, actionAvailable,' in MENU_REFRESH,
-      'SpringBoard reads both SHELLX menus and resolves shared names for both bars')
-check('if (!rows) { *output = @{}; return YES; }' in SETTINGS_NAMES and
-      "SHELLX's restore-defaults removes the whole menu key" in SETTINGS_NAMES,
-      'missing menu key after restore-defaults is a valid empty alias configuration')
-check('NSString *wuqin_shellxsettingsnames_sharedScope(void)' in SETTINGS_NAMES and
-      'NSString *wuqin_shellxsettingsnames_sharedScope(void)' in HEADER and
-      'static NSString * const WuqinShellXSettingsNamesSharedScope = @"action-menu"' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_menuDisplay(NSDictionary *hello, id controller)' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_isInitialMenuPage(controller)' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_isActionMenuPage(controller)' in SETTINGS_NAMES and
-      'for (NSString *legacy in @[@"prefs-menu", @"springboard-action"])' in SETTINGS_NAMES,
-      'Preferences and SpringBoard share one action-menu state record with legacy migration')
-check('NSDictionary *names = wuqin_shellxsettingsnames_displayForMenu(self);' in SETTINGS_NAMES and
-      'static NSDictionary *wuqin_shellxsettingsnames_displayForMenu(id controller)' in SETTINGS_NAMES and
-      '[lastAliases isEqualToDictionary:aliases]' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_menuReloadSpecifiers(id self, SEL cmd)' in SETTINGS_NAMES and
-      'MSHookMessageEx(cls, reload, (IMP)wuqin_shellxsettingsnames_menuReloadSpecifiers' in SETTINGS_NAMES,
-      'SHELLX alias edits re-resolve on cell build and native menu reload without re-entering')
-check('BOOL wuqin_shellxsettingsnames_aliases(NSString *scope' in SETTINGS_NAMES and
-      'if (!initialAvailable && !actionAvailable && !record)' in SETTINGS_NAMES and
-      'BOOL initialChanged = initialAvailable && record && !legacy &&' in SETTINGS_NAMES and
-      'BOOL actionChanged = actionAvailable && record && !legacy &&' in SETTINGS_NAMES and
-      'if (!rows) { *output = @{}; return YES; }' in SETTINGS_NAMES,
-      'resolver preserves the last valid alias only when the plist is unreadable')
-check('else if ([winner isEqualToString:@"action"]) shown = i.length ? i :' in SETTINGS_NAMES and
-      'else if ([winner isEqualToString:@"initial"]) shown = a.length ? a :' in SETTINGS_NAMES,
-      'restoring one menu falls back to the other menu alias before Hello name')
-check('WuqinHelloActionIdentifier(candidate)' in MENU_REFRESH and
-      'control.hidden = NO' in MENU_REFRESH and
-      '.hidden = YES' not in MENU_REFRESH and
-      '[bars[i] unsignedIntegerValue] != 1' not in MENU_REFRESH and
-      'Both the initial bottom bar and the selected-area action menu stay' in MENU_REFRESH,
-      'restore Hello actions in the initial bar and apply shared action-menu names to both bars')
-check(SETTINGS_NAMES.count('com.wuqin.shellxhellobridge.namestate') == 1 and
-      'CFPreferencesSetAppValue' in SETTINGS_NAMES and 'CFPreferencesCopyAppValue' in SETTINGS_NAMES and
-      'writeToFile' not in SETTINGS_NAMES,
-      'adapter state is kept only in its own preferences domain')
-check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
-      'static NSString *wuqin_shellxsettingsnames_text(id value)' in SETTINGS_NAMES,
-      'resolve normalizes empty values before deciding')
+check(all(f'WuqinShellXSettingsNamesAction{number}' in SETTINGS_NAMES for number in range(1, 5)) and
+      'wuqin_shellxsettingsnames_actions()' in SETTINGS_NAMES and
+      'substringFromIndex:[@"plugin_" length]' in SETTINGS_NAMES,
+      'metadata names map only by exact action identifiers 1..4')
+check(SETTINGS_NAMES.index('item[@"customName"] != nil') < SETTINGS_NAMES.index('cell.textLabel.text = name'),
+      'native customName aliases take precedence over metadata fallback')
+check('snapshotConfirmsActionChange' in SETTINGS_NAMES and
+      'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
+      'any observed action 1..4 name change cancels delayed retries')
 check('if (!wuqin_shellxsettingsnames_read(&names)) return;' in SETTINGS_NAMES,
       'invalid metadata completion preserves the bounded retry path')
 check('retry >= 2' in SETTINGS_NAMES and 'delays[] = {0.8, 1.6}' in SETTINGS_NAMES,
