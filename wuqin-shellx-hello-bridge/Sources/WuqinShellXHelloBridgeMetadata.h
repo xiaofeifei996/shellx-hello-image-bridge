@@ -25,15 +25,20 @@ static inline NSString *WuqinHelloRowIdentifier(id rowID) {
 
 // Bounded read-only snapshot, also used by SpringBoard after native sync.
 BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **output);
-// Read one native menu configuration without changing it. The returned map is
-// Hello action identifier -> non-empty SHELLX customName.
-BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
-                                                NSDictionary<NSString *, NSString *> **output);
-// Merge the two read-only SHELLX menu alias maps into one display-only name
-// map. The last changed menu wins per action; simultaneous changes prefer the
-// action menu. Only this tweak's small arbitration state is persisted.
-NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolveSharedAliases(
-    NSDictionary<NSString *, NSString *> *initialAliases,
-    NSDictionary<NSString *, NSString *> *actionAliases);
+
+// The four Hello actions are tracked one by one. A SHELLX alias wins by default,
+// until Hello changes that action's own name; then only that action shows the
+// newer Hello name. Both processes share this decision; SHELLX and Hello
+// preferences are only read, never written. The adapter's own small state file
+// remembers only the last Hello names and each page's last alias/winner.
+// NO means the native configuration could not be read; YES with an empty
+// dictionary means aliases are validly empty and may update resolver state.
+BOOL wuqin_shellxsettingsnames_aliases(NSString *scope,
+                                       NSDictionary<NSString *, NSString *> **output);
+NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(
+    NSDictionary<NSString *, NSString *> *hello,
+    NSDictionary<NSString *, NSString *> *aliases,
+    NSString *scope,
+    BOOL aliasesAvailable);
 
 #endif

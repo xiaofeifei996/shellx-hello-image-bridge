@@ -21,9 +21,8 @@
 // requests a metadata-only refresh from SpringBoard, then consumes completion.
 // It never opens a screenshot or changes menu selections and aliases.
 static NSString * const WuqinShellXSettingsNamesSnapshot = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.media/shellx_plugins.plist";
-static NSString * const WuqinShellXSettingsNamesPreferences = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist";
+static NSString * const WuqinShellXSettingsNamesAliasPreference = @"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist";
 static NSString * const WuqinShellXSettingsNamesStateDomain = @"com.wuqin.shellxhellobridge.namestate";
-static NSString * const WuqinShellXSettingsNamesStateKey = @"shared-menu-aliases-v1";
 static const NSUInteger WuqinShellXSettingsNamesMaxBytes = 512 * 1024;
 static id WuqinShellXSettingsNamesBundleObserver;
 static int WuqinShellXSettingsNamesCompletionToken;
@@ -46,12 +45,155 @@ static NSString *wuqin_shellxsettingsnames_path(void) {
 #endif
 }
 
-static NSString *wuqin_shellxsettingsnames_preferences_path(void) {
+static NSString *wuqin_shellxsettingsnames_rooted(NSString *absolute) {
 #if defined(THEOS_PACKAGE_SCHEME_ROOTHIDE)
-    return jbroot(WuqinShellXSettingsNamesPreferences);
+    return jbroot(absolute);
 #else
-    return WuqinShellXSettingsNamesPreferences;
+    return absolute;
 #endif
+}
+
+// Bounded, read-only plist read for the native preference files and our own
+// tiny state record. Never follows symlinks and never writes.
+static id wuqin_shellxsettingsnames_read_plist(NSString *path, NSUInteger limit) {
+    if (!path.length) return nil;
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return nil;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
+        info.st_size > (off_t)limit) {
+        close(fd);
+        return nil;
+    }
+    NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+    NSData *data = [file readDataUpToLength:limit + 1 error:NULL];
+    if (data.length != (NSUInteger)info.st_size) return nil;
+    return [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+}
+
+static NSArray<NSString *> *wuqin_shellxsettingsnames_actions(void) {
+    return @[
+        @"cn.zqbb.snapper3.plugin.ai.action.1",
+        @"cn.zqbb.snapper3.plugin.ai.action.2",
+        @"cn.zqbb.snapper3.plugin.ai.action.3",
+        @"cn.zqbb.snapper3.plugin.ai.action.4",
+    ];
+}
+
+// Read only the requested native menu. NO means unavailable or malformed; YES
+// with an empty dictionary is a valid configuration with no custom aliases.
+BOOL wuqin_shellxsettingsnames_aliases(NSString *scope,
+                                       NSDictionary<NSString *, NSString *> **output) {
+    if (!output) return NO;
+    *output = nil;
+    NSString *key = nil;
+    if ([scope isEqualToString:@"springboard-action"]) key = @"AreaActionMenuConfig";
+    else if ([scope isEqualToString:@"springboard-initial"]) key = @"AreaInitialMenuConfig";
+    if (!key) return NO;
+    id root = wuqin_shellxsettingsnames_read_plist(
+        wuqin_shellxsettingsnames_rooted(WuqinShellXSettingsNamesAliasPreference),
+        WuqinShellXSettingsNamesMaxBytes);
+    if (![root isKindOfClass:[NSDictionary class]]) return NO;
+    id rows = root[key];
+    if (![rows isKindOfClass:[NSArray class]]) return NO;
+    NSMutableDictionary *aliases = [NSMutableDictionary dictionary];
+    NSMutableSet *seen = [NSMutableSet set];
+    NSMutableSet *duplicates = [NSMutableSet set];
+    for (id row in rows) {
+        if (![row isKindOfClass:[NSDictionary class]]) continue;
+        NSString *identifier = WuqinHelloRowIdentifier(row[@"id"]);
+        if (!identifier) continue;
+        if ([seen containsObject:identifier]) {
+            [duplicates addObject:identifier];
+            [aliases removeObjectForKey:identifier];
+            continue;
+        }
+        [seen addObject:identifier];
+        id custom = row[@"customName"];
+        if ([custom isKindOfClass:[NSString class]] && [custom length] > 0 && [custom length] <= 256)
+            aliases[identifier] = custom;
+    }
+    for (NSString *identifier in duplicates) [aliases removeObjectForKey:identifier];
+    *output = [aliases copy];
+    return YES;
+}
+
+// The state lives in one preferences domain, one key per page. cfprefsd owns
+// the file where SpringBoard and Preferences can both reach it; no other
+// preference key is ever touched.
+static NSDictionary *wuqin_shellxsettingsnames_read_state(NSString *scope) {
+    CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
+    CFStringRef key = (__bridge CFStringRef)scope;
+    (void)CFPreferencesAppSynchronize(domain);
+    id value = (__bridge_transfer id)CFPreferencesCopyAppValue(key, domain);
+    return [value isKindOfClass:[NSDictionary class]] ? value : @{};
+}
+
+static void wuqin_shellxsettingsnames_write_state(NSDictionary *records, NSString *scope) {
+    CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
+    CFStringRef key = (__bridge CFStringRef)scope;
+    CFPreferencesSetAppValue(key, (__bridge CFPropertyListRef)(records ?: @{}), domain);
+    (void)CFPreferencesAppSynchronize(domain);
+}
+
+static NSString *wuqin_shellxsettingsnames_text(id value) {
+    return [value isKindOfClass:[NSString class]] && [value length] ? value : nil;
+}
+
+// One rule for all four Hello actions, tracked action by action:
+// a SHELLX alias is shown; when Hello changes that action's own name, only
+// that action switches to the new Hello name until SHELLX edits its alias.
+// Each page keeps its own small state record: last Hello name, alias and winner.
+NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(
+    NSDictionary<NSString *, NSString *> *hello,
+    NSDictionary<NSString *, NSString *> *aliases,
+    NSString *scope,
+    BOOL aliasesAvailable) {
+    if (![scope isKindOfClass:[NSString class]] || !scope.length)
+        return [hello isKindOfClass:[NSDictionary class]] ? hello : @{};
+    if (![hello isKindOfClass:[NSDictionary class]]) hello = @{};
+    if (![aliases isKindOfClass:[NSDictionary class]]) aliases = @{};
+    NSMutableDictionary *records = [NSMutableDictionary dictionaryWithDictionary:
+        wuqin_shellxsettingsnames_read_state(scope)];
+    NSMutableDictionary *display = [NSMutableDictionary dictionary];
+    BOOL changed = NO;
+    for (NSString *identifier in wuqin_shellxsettingsnames_actions()) {
+        NSString *h = wuqin_shellxsettingsnames_text(hello[identifier]);
+        NSDictionary *record = [records[identifier] isKindOfClass:[NSDictionary class]] ? records[identifier] : nil;
+        NSString *previousHello = record ? wuqin_shellxsettingsnames_text(record[@"hello"]) : nil;
+        NSString *previousAlias = record ? wuqin_shellxsettingsnames_text(record[@"alias"]) : nil;
+        NSString *a = aliasesAvailable ? wuqin_shellxsettingsnames_text(aliases[identifier]) : previousAlias;
+        NSString *winner = record ? wuqin_shellxsettingsnames_text(record[@"winner"]) : nil;
+        // An unavailable plist is not an empty alias. With no known good record,
+        // use Hello temporarily but leave this action untracked until a valid read.
+        if (!aliasesAvailable && !record) {
+            if (h) display[identifier] = h;
+            continue;
+        }
+        if (aliasesAvailable && !h && !a) {
+            if (record) { [records removeObjectForKey:identifier]; changed = YES; }
+            continue;
+        }
+        BOOL helloChanged = previousHello && h && ![previousHello isEqualToString:h];
+        BOOL aliasChanged = aliasesAvailable && record &&
+            ![(previousAlias ?: @"") isEqualToString:(a ?: @"")];
+        // When both sources changed between observations, Hello is the stable
+        // compatibility tie-break; snapshot data cannot prove edit chronology.
+        if (helloChanged) winner = @"hello";
+        else if (aliasChanged) winner = a ? @"alias" : @"hello";
+        else if (!record || !winner) winner = a ? @"alias" : @"hello";
+        if (![winner isEqualToString:@"alias"] || !a) winner = h ? @"hello" : @"alias";
+        NSString *shown = [winner isEqualToString:@"alias"] && a ? a : (h ?: a);
+        if (shown) display[identifier] = shown;
+        NSDictionary *fresh = @{
+            @"hello": h ?: (previousHello ?: @""),
+            @"alias": a ?: @"",
+            @"winner": winner ?: @"hello",
+        };
+        if (![record isEqualToDictionary:fresh]) { records[identifier] = fresh; changed = YES; }
+    }
+    if (changed) wuqin_shellxsettingsnames_write_state(records, scope);
+    return [display copy];
 }
 
 // One bounded, read-only snapshot read per page visit; the cell factory does no IO.
@@ -97,105 +239,6 @@ BOOL wuqin_shellxsettingsnames_read(NSDictionary<NSString *, NSString *> **outpu
     return YES;
 }
 
-BOOL wuqin_shellxsettingsnames_readMenuAliases(NSString *menuKey,
-                                                NSDictionary<NSString *, NSString *> **output) {
-    if (!output || ![menuKey isKindOfClass:[NSString class]] || !menuKey.length) return NO;
-    *output = nil;
-    NSString *path = wuqin_shellxsettingsnames_preferences_path();
-    if (!path) return NO;
-    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) return NO;
-    struct stat info;
-    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
-        info.st_size > (off_t)WuqinShellXSettingsNamesMaxBytes) {
-        close(fd);
-        return NO;
-    }
-    NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
-    NSData *data = [file readDataUpToLength:WuqinShellXSettingsNamesMaxBytes + 1 error:NULL];
-    if (data.length != (NSUInteger)info.st_size) return NO;
-    id root = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
-    id rows = [root isKindOfClass:[NSDictionary class]] ? root[menuKey] : nil;
-    if (![rows isKindOfClass:[NSArray class]]) return NO;
-    NSMutableDictionary *aliases = [NSMutableDictionary dictionary];
-    for (id row in rows) {
-        if (![row isKindOfClass:[NSDictionary class]]) continue;
-        NSString *identifier = WuqinHelloRowIdentifier(row[@"id"]);
-        id alias = row[@"customName"];
-        NSString *aliasText = [alias isKindOfClass:[NSString class]] ? (NSString *)alias : nil;
-        if (identifier && aliasText.length <= 256 && aliasText.length)
-            aliases[identifier] = aliasText;
-    }
-    *output = [aliases copy];
-    return YES;
-}
-
-static NSDictionary *wuqin_shellxsettingsnames_sharedAliasState(void) {
-    CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
-    CFStringRef key = (__bridge CFStringRef)WuqinShellXSettingsNamesStateKey;
-    (void)CFPreferencesAppSynchronize(domain);
-    id value = (__bridge_transfer id)CFPreferencesCopyAppValue(key, domain);
-    return [value isKindOfClass:[NSDictionary class]] ? value : @{};
-}
-
-static void wuqin_shellxsettingsnames_writeSharedAliasState(NSDictionary *state) {
-    CFStringRef domain = (__bridge CFStringRef)WuqinShellXSettingsNamesStateDomain;
-    CFStringRef key = (__bridge CFStringRef)WuqinShellXSettingsNamesStateKey;
-    CFPreferencesSetAppValue(key, (__bridge CFPropertyListRef)(state ?: @{}), domain);
-    (void)CFPreferencesAppSynchronize(domain);
-}
-
-// Both SHELLX menu configurations remain untouched. A per-action record keeps
-// each menu's prior alias so the changed side can be detected on next display.
-// If both sides change between reads, AreaActionMenuConfig is the stable tie-break.
-NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolveSharedAliases(
-    NSDictionary<NSString *, NSString *> *initialAliases,
-    NSDictionary<NSString *, NSString *> *actionAliases) {
-    BOOL initialAvailable = [initialAliases isKindOfClass:[NSDictionary class]];
-    BOOL actionAvailable = [actionAliases isKindOfClass:[NSDictionary class]];
-    NSDictionary *oldState = wuqin_shellxsettingsnames_sharedAliasState();
-    NSMutableDictionary *newState = [NSMutableDictionary dictionaryWithDictionary:oldState];
-    NSMutableDictionary *shared = [NSMutableDictionary dictionary];
-    for (NSUInteger action = 1; action <= 4; action++) {
-        NSString *identifier = [NSString stringWithFormat:@"cn.zqbb.snapper3.plugin.ai.action.%lu", (unsigned long)action];
-        NSDictionary *record = [oldState[identifier] isKindOfClass:[NSDictionary class]] ? oldState[identifier] : nil;
-        NSString *oldInitial = [record[@"initial"] isKindOfClass:[NSString class]] ? record[@"initial"] : nil;
-        NSString *oldAction = [record[@"action"] isKindOfClass:[NSString class]] ? record[@"action"] : nil;
-        id initialValue = initialAvailable ? initialAliases[identifier] : oldInitial;
-        id actionValue = actionAvailable ? actionAliases[identifier] : oldAction;
-        NSString *initial = [initialValue isKindOfClass:[NSString class]] ? initialValue : @"";
-        NSString *actionName = [actionValue isKindOfClass:[NSString class]] ? actionValue : @"";
-        BOOL initialChanged = record && initialAvailable && oldInitial && ![oldInitial isEqualToString:initial];
-        BOOL actionChanged = record && actionAvailable && oldAction && ![oldAction isEqualToString:actionName];
-        NSString *winner = nil;
-        if (!record) {
-            if (actionAvailable && actionName.length) winner = @"action";
-            else if (initialAvailable && initial.length) winner = @"initial";
-            else winner = actionAvailable ? @"action" : @"initial";
-        } else if (initialChanged && !actionChanged) {
-            winner = @"initial";
-        } else if (actionChanged) {
-            winner = @"action";
-        } else {
-            winner = [record[@"winner"] isEqual:@"initial"] ? @"initial" : @"action";
-        }
-        NSString *chosen = nil;
-        BOOL winnerAvailable = [winner isEqualToString:@"initial"] ? initialAvailable : actionAvailable;
-        if (winnerAvailable) chosen = [winner isEqualToString:@"initial"] ? initial : actionName;
-        else if ([record[@"shared"] isKindOfClass:[NSString class]]) chosen = record[@"shared"];
-        // If the source is temporarily unreadable, retain its last displayed
-        // value. A valid empty alias from the winning source is different: it
-        // intentionally clears both displays back to Hello's current title.
-        if (chosen) shared[identifier] = chosen;
-        if (initialAvailable || actionAvailable) {
-            newState[identifier] = @{ @"initial": initial, @"action": actionName,
-                                      @"winner": winner ?: @"action", @"shared": chosen ?: @"" };
-        }
-    }
-    if (![oldState isEqualToDictionary:newState]) wuqin_shellxsettingsnames_writeSharedAliasState(newState);
-    return [shared copy];
-}
-
 static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell, NSIndexPath *indexPath,
                                             NSDictionary *names, NSDictionary *previous) {
     if (!cell || !indexPath || (!names.count && !previous.count)) return;
@@ -208,13 +251,33 @@ static void wuqin_shellxsettingsnames_title(id controller, UITableViewCell *cell
 
     NSString *identifier = WuqinHelloRowIdentifier(item[@"id"]);
     if (!identifier) return;
-    // SHELLX customName is the user's explicit alias. Keep it stable across
-    // Hello metadata refreshes; Hello's current name is only the fallback.
-    id alias = item[@"customName"];
-    NSString *aliasText = [alias isKindOfClass:[NSString class]] ? (NSString *)alias : nil;
-    NSString *name = aliasText.length ? aliasText : names[identifier];
-    if (!name && previous[identifier]) name = item[@"name"];
+    NSString *name = names[identifier];
+    if (!name && previous[identifier]) {
+        id nativeName = item[@"customName"];
+        if (![nativeName isKindOfClass:[NSString class]] || ![nativeName length]) nativeName = item[@"name"];
+        if ([nativeName isKindOfClass:[NSString class]]) name = nativeName;
+    }
     if ([name isKindOfClass:[NSString class]] && ![cell.textLabel.text isEqualToString:name]) cell.textLabel.text = name;
+}
+
+
+// Aliases shown on one SHELLX settings page, taken from its own row items.
+static NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_pageAliases(id controller) {
+    NSArray *items = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"items"));
+    if (![items isKindOfClass:[NSArray class]]) return @{};
+    NSMutableDictionary *found = [NSMutableDictionary dictionary];
+    NSMutableSet *duplicates = [NSMutableSet set];
+    for (id item in items) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSString *identifier = WuqinHelloRowIdentifier(item[@"id"]);
+        if (!identifier) continue;
+        if ([duplicates containsObject:identifier]) continue;
+        if (found[identifier]) { [duplicates addObject:identifier]; [found removeObjectForKey:identifier]; continue; }
+        id custom = item[@"customName"];
+        if ([custom isKindOfClass:[NSString class]] && [custom length] > 0 && [custom length] <= 256)
+            found[identifier] = custom;
+    }
+    return [found copy];
 }
 
 static Class WuqinShellXSettingsNamesListClass;
@@ -279,8 +342,12 @@ static void wuqin_shellxsettingsnames_refreshVisiblePagesWithNames(NSDictionary 
             object_getClass(menu) != WuqinShellXSettingsNamesMenuClass) continue;
         NSDictionary *baseline = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineNamesKey);
         BOOL baselineValid = [objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineValidKey) boolValue];
-        if (!wuqin_shellxsettingsnames_snapshotChangedForPage(names, baseline, baselineValid)) continue;
-        wuqin_shellxsettingsnames_applyMenuNames(menu, names);
+        NSDictionary *display = wuqin_shellxsettingsnames_resolve(
+            names, wuqin_shellxsettingsnames_pageAliases(menu), @"prefs-menu", YES);
+        NSDictionary *shown = objc_getAssociatedObject(menu, &WuqinShellXSettingsNamesPageNamesKey);
+        if (baselineValid && !wuqin_shellxsettingsnames_snapshotChangedForPage(names, baseline, baselineValid) &&
+            [display isEqualToDictionary:shown ?: @{}]) continue;
+        wuqin_shellxsettingsnames_applyMenuNames(menu, display);
         objc_setAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineNamesKey,
                                  names, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(menu, &WuqinShellXSettingsNamesBaselineValidKey,
@@ -354,7 +421,7 @@ static void wuqin_shellxsettingsnames_metadataCompleted(int token) {
     if (![NSThread isMainThread]) return;
     NSDictionary *names = nil;
     // Completion means only that SpringBoard's attempt returned. Keep bounded
-    // retries alive unless a valid snapshot proves a Hello action changed.
+    // retries alive unless a valid snapshot proves action 2 changed.
     if (!wuqin_shellxsettingsnames_read(&names)) return;
     wuqin_shellxsettingsnames_refreshFromValidSnapshot(names);
 }
@@ -394,7 +461,8 @@ static void wuqin_shellxsettingsnames_menuAppear(id self, SEL cmd, BOOL animated
     NSDictionary *baseline = nil;
     BOOL baselineValid = wuqin_shellxsettingsnames_read(&baseline);
     NSUInteger appearance = wuqin_shellxsettingsnames_beginAppearance(self, baseline, baselineValid);
-    if (baselineValid) wuqin_shellxsettingsnames_applyMenuNames(self, baseline);
+    if (baselineValid) wuqin_shellxsettingsnames_applyMenuNames(self, wuqin_shellxsettingsnames_resolve(
+        baseline, wuqin_shellxsettingsnames_pageAliases(self), @"prefs-menu", YES));
     wuqin_shellxsettingsnames_requestRefresh(self, appearance, baseline, baselineValid, 0);
 }
 

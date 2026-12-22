@@ -122,37 +122,46 @@ check(list_appear.index('WuqinShellXSettingsNamesListAppear(self, cmd, animated)
 check('wuqin_shellxsettingsnames_read(&baseline)' in menu_appear and 'wuqin_shellxsettingsnames_read(' not in SETTINGS_NAMES.split(
       'static UITableViewCell *wuqin_shellxsettingsnames_cell', 1)[1].split('static BOOL', 1)[0],
       'order page reads on entry, not per cell')
-check(all(name in HEADER for name in ('WuqinHelloActionIdentifier', 'WuqinHelloRowIdentifier')),
-      'single helper matches Hello actions 1 to 4 for both processes')
-check(SETTINGS_NAMES.count('WuqinHelloActionIdentifier(') >= 1 and
-      SETTINGS_NAMES.count('WuqinHelloRowIdentifier(') >= 1,
-      'settings page resolves every Hello row through one shared helper')
-check('WuqinHelloRowIdentifier(rowID)' in MENU_REFRESH and
-      'NSDictionary *names = nil;' in MENU_REFRESH and 'label.text = name' in MENU_REFRESH,
-      'SpringBoard menu resolves the same Hello action 1 to 4 names')
-check('id alias = item[@"customName"];' in SETTINGS_NAMES and
-      'WuqinShellXSettingsNamesAction2' not in SETTINGS_NAMES and
-      SETTINGS_NAMES.index('id alias = item[@"customName"];') < SETTINGS_NAMES.index('names[identifier]'),
-      'explicit SHELLX aliases take priority, with Hello names as fallback')
-check('wuqin_shellxsettingsnames_readMenuAliases' in HEADER and
-      'AreaInitialMenuConfig' in MENU_REFRESH and 'AreaActionMenuConfig' in MENU_REFRESH,
-      'SpringBoard reads aliases separately for both native menu bars')
-check('wuqin_shellxsettingsnames_resolveSharedAliases' in MENU_REFRESH and
-      'sharedAliases[identifier]' in MENU_REFRESH,
-      'both SpringBoard menu bars render one shared per-action alias')
-check('shared-menu-aliases-v1' in SETTINGS_NAMES and
-      'CFPreferencesSetAppValue' in SETTINGS_NAMES and
-      'initialChanged' in SETTINGS_NAMES and 'actionChanged' in SETTINGS_NAMES,
-      'plugin-owned state tracks the last edited menu per action')
-check('O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK' in SETTINGS_NAMES and
-      'CFPreferencesSetAppValue' not in MENU_REFRESH and 'writeMenuAliases' not in MENU_REFRESH,
-      'shared title refresh is display-only and never writes SHELLX alias rows')
-check('snapshotConfirmsTrackedNameChange' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_cancelChangedPageRetries(names)' in SETTINGS_NAMES,
-      'any Hello action name change cancels delayed retries')
-check('reloadSpecifiers' in SETTINGS_NAMES and
-      'wuqin_shellxsettingsnames_refreshVisiblePagesWithNames' in SETTINGS_NAMES,
-      'visible plugin list uses the native reload path')
+check('WuqinHelloActionIdentifier(identifier)' in SETTINGS_NAMES and
+      'WuqinHelloRowIdentifier(item[@"id"])' in SETTINGS_NAMES and
+      'SettingsNamesAction2' not in SETTINGS_NAMES,
+      'one helper covers Hello actions 1 to 4 with no per-action branch')
+check('wuqin_shellx_alias_preferred' not in SETTINGS_NAMES and
+      'wuqin_shellx_alias_preferred' not in HEADER and
+      'wuqin_shellx_alias_preferred' not in MENU_REFRESH and
+      '> hello + 1.0' not in SETTINGS_NAMES,
+      'file-modification recency rule is gone')
+check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
+      'NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in HEADER,
+      'per-action resolver is shared by both processes')
+check('helloChanged' in SETTINGS_NAMES and 'aliasChanged' in SETTINGS_NAMES and
+      'winner = @"hello"' in SETTINGS_NAMES and '@"alias" : @"hello"' in SETTINGS_NAMES,
+      'each action remembers its own Hello name, alias and winner')
+check('wuqin_shellxsettingsnames_resolve(' in MENU_REFRESH and
+      'wuqin_shellxsettingsnames_aliases(@"springboard-action", &actionAliases)' in MENU_REFRESH and
+      'springboard-initial' not in MENU_REFRESH and
+      'scopes = @[@"springboard-initial", @"springboard-action"]' not in MENU_REFRESH,
+      'SpringBoard action bar uses the action-specific resolver')
+check('BOOL aliasesAvailable = wuqin_shellxsettingsnames_aliases(' in MENU_REFRESH and
+      'names, actionAliases, @"springboard-action", aliasesAvailable)' in MENU_REFRESH,
+      'unreadable SHELLX aliases are not treated as cleared on SpringBoard')
+check('BOOL wuqin_shellxsettingsnames_aliases(NSString *scope' in SETTINGS_NAMES and
+      'BOOL aliasesAvailable) {' in SETTINGS_NAMES and
+      'if (!aliasesAvailable && !record)' in SETTINGS_NAMES and
+      'BOOL aliasChanged = aliasesAvailable && record &&' in SETTINGS_NAMES,
+      'resolver preserves the last valid alias when the plist is unavailable')
+check('WuqinHelloActionIdentifier(ids[i])' in MENU_REFRESH and
+      '[bars[i] unsignedIntegerValue] == 0' in MENU_REFRESH and
+      '((UIControl *)controls[i]).hidden = YES' in MENU_REFRESH and
+      '[bars[i] unsignedIntegerValue] != 1' in MENU_REFRESH,
+      'hide Hello actions from the initial bar but retain action-bar names')
+check(SETTINGS_NAMES.count('com.wuqin.shellxhellobridge.namestate') == 1 and
+      'CFPreferencesSetAppValue' in SETTINGS_NAMES and 'CFPreferencesCopyAppValue' in SETTINGS_NAMES and
+      'writeToFile' not in SETTINGS_NAMES,
+      'adapter state is kept only in its own preferences domain')
+check('NSDictionary<NSString *, NSString *> *wuqin_shellxsettingsnames_resolve(' in SETTINGS_NAMES and
+      'static NSString *wuqin_shellxsettingsnames_text(id value)' in SETTINGS_NAMES,
+      'resolve normalizes empty values before deciding')
 check('if (!wuqin_shellxsettingsnames_read(&names)) return;' in SETTINGS_NAMES,
       'invalid metadata completion preserves the bounded retry path')
 check('retry >= 2' in SETTINGS_NAMES and 'delays[] = {0.8, 1.6}' in SETTINGS_NAMES,

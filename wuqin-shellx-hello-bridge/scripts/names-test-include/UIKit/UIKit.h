@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class UIViewController;
 @interface UIView : NSObject
 @property(nonatomic, weak, nullable) id window;
+@property(nonatomic) BOOL hidden;
 @end
 
 typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
@@ -16,6 +17,7 @@ typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
 };
 @interface UIControl : UIView
 @property(nonatomic, copy) NSString *fixtureAction;
+@property(nonatomic, copy, nullable) NSString *fixtureIdentifier;
 @property(nonatomic, strong) UILabel *titleLabel;
 - (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)event;
 @end

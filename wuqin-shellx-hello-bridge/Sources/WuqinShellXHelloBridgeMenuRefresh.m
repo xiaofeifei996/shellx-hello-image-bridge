@@ -83,12 +83,13 @@ static id wuqin_menurefresh_object(id object, NSString *getter) {
 
 static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
     if (!ids.count || ids.count > 512) return;
-    NSMutableArray *labelRecords = [NSMutableArray array];
-    NSArray *bars = @[@"initialBottomBar", @"actionStack"];
-    NSArray *menuKeys = @[@"AreaInitialMenuConfig", @"AreaActionMenuConfig"];
+    NSMutableArray *labels = [NSMutableArray array];
+    NSMutableArray *bars = [NSMutableArray array];
+    NSMutableArray *controls = [NSMutableArray array];
+    NSArray *barKeys = @[@"initialBottomBar", @"actionStack"];
     NSArray *actions = @[@"pluginInitBtnTapped:", @"pluginActionBtnTapped:"];
-    for (NSUInteger i = 0; i < bars.count; i++) {
-        id stack = wuqin_menurefresh_object(window, bars[i]);
+    for (NSUInteger i = 0; i < barKeys.count; i++) {
+        id stack = wuqin_menurefresh_object(window, barKeys[i]);
         if (!stack) continue;
         NSArray *views = wuqin_menurefresh_object(stack, @"arrangedSubviews");
         if (![views isKindOfClass:NSArray.class]) return;
@@ -97,35 +98,32 @@ static void wuqin_menurefresh_showTitles(id window, NSArray *ids) {
             NSArray *targets = [view actionsForTarget:window forControlEvent:UIControlEventTouchUpInside];
             if (![targets containsObject:actions[i]]) continue;
             id label = wuqin_menurefresh_object(view, @"titleLabel");
-            [labelRecords addObject:@{
-                @"label": [label isKindOfClass:UILabel.class] ? label : NSNull.null,
-                @"menuKey": menuKeys[i]
-            }];
+            [labels addObject:[label isKindOfClass:UILabel.class] ? label : NSNull.null];
+            [bars addObject:@(i)];
+            [controls addObject:view];
         }
     }
-    // Unknown layout: leave every native title alone rather than guessing.
-    if (labelRecords.count != ids.count) return;
-    // Alias configuration is authoritative and remains usable even if the
-    // Hello metadata snapshot is temporarily unavailable. The snapshot is
-    // only the fallback for rows without a SHELLX customName.
-    NSDictionary *names = nil;
-    (void)wuqin_shellxsettingsnames_read(&names);
-    if (![names isKindOfClass:NSDictionary.class]) names = @{};
-    NSDictionary *initialAliases = nil;
-    NSDictionary *actionAliases = nil;
-    BOOL initialAliasesAvailable = wuqin_shellxsettingsnames_readMenuAliases(@"AreaInitialMenuConfig", &initialAliases);
-    BOOL actionAliasesAvailable = wuqin_shellxsettingsnames_readMenuAliases(@"AreaActionMenuConfig", &actionAliases);
-    NSDictionary *sharedAliases = wuqin_shellxsettingsnames_resolveSharedAliases(
-        initialAliasesAvailable ? initialAliases : nil,
-        actionAliasesAvailable ? actionAliases : nil);
+    // Unknown layout: leave every native title and control alone rather than guessing.
+    if (labels.count != ids.count || controls.count != ids.count || bars.count != ids.count) return;
     for (NSUInteger i = 0; i < ids.count; i++) {
-        NSDictionary *record = labelRecords[i];
-        NSString *identifier = [ids[i] isKindOfClass:[NSString class]] ? ids[i] : nil;
-        NSString *name = sharedAliases[identifier];
-        if (![name isKindOfClass:[NSString class]] || !name.length) name = names[identifier];
-        UILabel *label = record[@"label"];
-        if (name && [label isKindOfClass:UILabel.class] && ![label.text isEqualToString:name])
-            label.text = name;
+        if (WuqinHelloActionIdentifier(ids[i]) && [bars[i] unsignedIntegerValue] == 0)
+            ((UIControl *)controls[i]).hidden = YES;
+    }
+    NSDictionary *names = nil;
+    if (!wuqin_shellxsettingsnames_read(&names)) return;
+    NSDictionary<NSString *, NSString *> *actionAliases = nil;
+    BOOL aliasesAvailable = wuqin_shellxsettingsnames_aliases(@"springboard-action", &actionAliases);
+    NSDictionary *actionNames = wuqin_shellxsettingsnames_resolve(
+        names, actionAliases, @"springboard-action", aliasesAvailable);
+    for (NSUInteger i = 0; i < ids.count; i++) {
+        NSString *candidate = ids[i];
+        if (!WuqinHelloActionIdentifier(candidate) || [bars[i] unsignedIntegerValue] != 1) continue;
+        UIControl *control = controls[i];
+        control.hidden = NO;
+        NSString *title = actionNames[candidate];
+        UILabel *label = labels[i];
+        if (title.length && [label isKindOfClass:UILabel.class] && ![label.text isEqualToString:title])
+            label.text = title;
     }
 }
 
