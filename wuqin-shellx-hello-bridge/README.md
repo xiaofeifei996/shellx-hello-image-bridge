@@ -64,4 +64,4 @@ prefs://root=shellx_hello
 
 ## 构建与验证
 
-GitHub Actions 使用固定 RootHide Theos、iPhoneOS 16.5 SDK，分别构建 arm64 / arm64e，并验证包结构与 CodeDirectory 页哈希。离线核验不等于 CMS / iOS 信任判断，也不代表真机加载、菜单或 UI 验收。
+GitHub Actions 使用固定 RootHide Theos、iPhoneOS 16.5 SDK，只编译 arm64e（不含 arm64），并验证 dylib 为单架构、包结构与 CodeDirectory 页哈希。离线核验不等于 CMS / iOS 信任判断，也不代表真机加载、菜单或 UI 验收。

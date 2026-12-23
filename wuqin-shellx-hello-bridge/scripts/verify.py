@@ -127,46 +127,31 @@ def signature(data, offset, size):
     require(results, 'No CodeDirectory found')
     return results
 
-def macho(data):
-    magic = struct.unpack_from('>I', data)[0]
-    if magic in (0xcafebabe, 0xcafebabf):
-        count = struct.unpack_from('>I', data, 4)[0]
-        require(0 < count < 10, 'Invalid fat slice count')
-        slices = []
-        for i in range(count):
-            if magic == 0xcafebabe:
-                cpu, sub, off, size, align = struct.unpack_from('>IIIII', data, 8 + i * 20)
+def macho(thin):
+    require(len(thin) >= 32, 'Truncated Mach-O')
+    m, cpu, sub, kind, ncmds, cmdsize, flags, reserved = struct.unpack_from('<8I', thin)
+    require(m == 0xfeedfacf and cpu == 0x100000c and (sub & 0xffffff) == 2 and kind == 6,
+            'Expected a thin arm64e dylib, not arm64 or a universal binary')
+    pos, ident, loads, sig = 32, None, [], None
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<II', thin, pos)
+        require(size >= 8 and pos + size <= 32 + cmdsize <= len(thin), 'Invalid load command')
+        if cmd in (0xd, 0xc, 0x80000018, 0x8000001f):
+            stringoff = struct.unpack_from('<I', thin, pos + 8)[0]
+            value = thin[pos + stringoff:pos + size].split(b'\0', 1)[0].decode()
+            if cmd == 0xd:
+                ident = value
             else:
-                cpu, sub, off, size, align, reserved = struct.unpack_from('>IIQQII', data, 8 + i * 32)
-            require(off + size <= len(data), 'Truncated fat slice')
-            slices.append(data[off:off + size])
-    else:
-        slices = [data]
-    output = []
-    for thin in slices:
-        header = struct.unpack_from('<8I', thin)
-        m, cpu, sub, kind, ncmds, cmdsize, flags, reserved = header
-        require(m == 0xfeedfacf and cpu == 0x100000c and kind == 6, 'Expected arm64 dylib')
-        pos, ident, loads, sig = 32, None, [], None
-        for _ in range(ncmds):
-            cmd, size = struct.unpack_from('<II', thin, pos)
-            require(size >= 8 and pos + size <= 32 + cmdsize <= len(thin), 'Invalid load command')
-            if cmd in (0xd, 0xc, 0x80000018, 0x8000001f):
-                stringoff = struct.unpack_from('<I', thin, pos + 8)[0]
-                value = thin[pos + stringoff:pos + size].split(b'\0', 1)[0].decode()
-                if cmd == 0xd:
-                    ident = value
-                else:
-                    loads.append(value)
-            if cmd == 0x1d:
-                sig = struct.unpack_from('<II', thin, pos + 8)
-            pos += size
-        require(ident and ident.startswith('@loader_path/.jbroot/'), 'Missing RootHide install name')
-        require(not any('/var/jb/' in x for x in loads), 'Rootless load path in RootHide package')
-        require(sig is not None, 'Unsigned dylib')
-        output.append({'cpu_subtype': sub, 'install_name': ident, 'loads': loads, 'signatures': signature(thin, *sig)})
-    require({x['cpu_subtype'] & 0xffffff for x in output} == {0, 2}, 'Expected both arm64 and arm64e slices')
-    return output
+                loads.append(value)
+        if cmd == 0x1d:
+            sig = struct.unpack_from('<II', thin, pos + 8)
+        pos += size
+    require(pos == 32 + cmdsize, 'Inconsistent load commands')
+    require(ident and ident.startswith('@loader_path/.jbroot/'), 'Missing RootHide install name')
+    require(not any('/var/jb/' in x for x in loads), 'Rootless load path in RootHide package')
+    require(sig is not None, 'Unsigned dylib')
+    return [{'architecture': 'arm64e', 'cpu_subtype': sub, 'install_name': ident,
+             'loads': loads, 'signatures': signature(thin, *sig)}]
 
 def package(path):
     data = path.read_bytes()

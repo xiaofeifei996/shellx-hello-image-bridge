@@ -78,7 +78,10 @@ check(MAKE.count('_FILES =') == 1 and all(name in MAKE for name in (
     'Sources/WuqinShellXHelloBridgeMenuRefresh.m',
     'Sources/WuqinShellXHelloBridgeSettingsNames.m')),
     'one tweak compiles all five modules')
-check('ARCHS = arm64 arm64e' in (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text(), 'dual architecture')
+build = (ROOT / 'WuqinShellXHelloBridgeBuild.mk').read_text()
+check('include WuqinShellXHelloBridgeBuild.mk' in MAKE and not re.search(r'(?m)^\s*ARCHS\b', MAKE),
+      'use the shared architecture definition')
+check(re.findall(r'(?m)^\s*ARCHS\s*=\s*(.+)$', build) == ['arm64e'], 'arm64e only')
 filter_plist = plistlib.loads((ROOT / 'WuqinShellXHelloBridge.plist').read_bytes())
 check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard', 'com.apple.Preferences']}}, 'bounded SpringBoard and Preferences filter')
 check('com.wuqin.shellxhellobridge' in README, 'documentation uses wuqin package')

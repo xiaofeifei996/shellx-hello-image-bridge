@@ -24,7 +24,7 @@ Use a compatible RootHide Theos installation and iPhoneOS 16.5 SDK:
 THEOS=/path/to/roothide-theos sh build.sh roothide
 ```
 
-The workflow pins the RootHide Theos revision and SDK source checkout. CI builds arm64 + arm64e, then performs offline package-structure and CodeDirectory code-page checks. These are not CMS/iOS trust or device-load validation.
+The workflow pins the RootHide Theos revision and SDK source checkout. CI compiles only arm64e and requires a thin arm64e Mach-O dylib inside the deb, then performs offline package-structure and CodeDirectory code-page checks. These are not CMS/iOS trust or device-load validation.
 
 ## Local checks
 

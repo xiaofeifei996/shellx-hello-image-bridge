@@ -1,6 +1,5 @@
 DEBUG = 0
 FINALPACKAGE = 1
-ARCHS = arm64 arm64e
 
 include WuqinShellXHelloBridgeBuild.mk
 include $(THEOS)/makefiles/common.mk

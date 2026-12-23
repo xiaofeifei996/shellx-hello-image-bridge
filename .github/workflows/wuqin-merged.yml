@@ -1,7 +1,7 @@
 name: Build wuqin combined RootHide package
 on:
   push:
-    branches: [wuqin-hello-url]
+    branches: [wuqin-hello-arm64e]
   workflow_dispatch:
 permissions:
   contents: read
