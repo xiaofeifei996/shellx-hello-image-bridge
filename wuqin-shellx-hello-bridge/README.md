@@ -2,7 +2,7 @@
 
 单一 RootHide tweak，把 Hello 键盘侠的能力扩展到 SHELLX 菜单：
 
-1. SHELLX 图片菜单中注册 Hello 6.8.0-8 的原生图片动作 1–4；图片继续由 SHELLX 调用 Hello 自己的 `processImage:`，不经过本插件中转。
+1. SHELLX 图片菜单中注册 Hello 的原生图片动作 1–4；图片继续由 SHELLX 调用 Hello 自己的 `processImage:`，不经过本插件中转。
 2. 增加「Hello 截图」底部菜单项；按下后沿用已测试分支的 0ms 主队列异步交接，向 Darwin 通知 `cn.zqbb.hello.keyboard.ai.screenshot.notif` 发送一次请求。它不保证 Hello UI 一定打开。
 3. 在 SHELLX「截图设置 → 调用指令」原生 action sheet 末尾、取消项之前添加 `Hello 截图：prefs://root=shellx_hello`；点击后按 SHELLX 原生语义复制 URL，不直接打开。
 
@@ -29,7 +29,7 @@ SpringBoard 仍由 SHELLX 11.3 原生 `SHELLXPluginManager syncPluginsToSettings
 - 底部初始菜单和框选控制菜单的「自定义 → 当前」以及「修改按钮名称」初始文本，按所点动作 ID 复用该页列表显示名。只在弹出时更新，取消不保存，不清除别名或图标；动作不明、重复或界面不匹配时保留原样。
 - SHELLX 11.3 重建时关联同一窗口内的 `pluginForId:` 和插件按钮的原生点击绑定，不拼接两栏按下标猜测。接口不匹配时保留原生标题。跨进程偏好可见性与按钮行为需真机验收。
 
-包标识：`com.wuqin.shellxhellobridge`。升级目标是旧图片桥 `com.axs.shellxhellobridge`；控制元数据声明替换旧图片桥及分离启动器 `com.axs.shellxhellolauncher`。安装此合并包时，包管理器可能卸载上述旧包；本轮没有连接或操作手机。
+包标识：`com.wuqin.shellxhellobridge`。升级目标是旧图片桥 `com.axs.shellxhellobridge`；控制元数据声明替换旧图片桥及分离启动器 `com.axs.shellxhellolauncher`。安装此合并包时，包管理器可能卸载上述旧包；本地修改源码不代表已安装或验收修复版。
 
 ## URL 调用指令（待真机验收）
 
@@ -51,7 +51,7 @@ prefs://root=shellx_hello
 - 仅接受精确 root；方案名不区分大小写，也兼容 `prefs:root=shellx_hello`。不支持参数、路径、片段、重复 root 或编码别名；它们原样交给原处理链。
 - `shellx_freeze`、`shellx_full`、`shellx_area` 及其他 URL 不由本插件处理，原始参数和返回结果保留。
 - 不先打开 SHELLX；也不额外关闭已有画板、解锁屏幕或启动设置页。已有画板的交接和不同调用工具仍需真机确认。
-- 方法不存在或类型签名不支持时不安装对应 hook；最多沿用五次启动时机尝试，不堆叠 hook。
+- 方法不存在或类型签名不支持时不安装对应 hook；只在本宿主的一次启动注册中尝试，不设补试，也不堆叠 hook。
 - 处理成功仅表示 URL 请求被接收；Hello 缺失、状态不满足或 UI 未出现时，不重发、不改授权、不绕过内部检查。
 
 ## 安全与行为边界
@@ -60,7 +60,13 @@ prefs://root=shellx_hello
 - 四个原生图片动作继续尊重 Hello `shouldRegister`，不改用户动作开关。
 - 启动入口保留旧逻辑插件 ID `com.axs.shellxhellolauncher.open`，用于与已注册的分离启动器去重；Theos 包 ID 与 `tweakIdentifier` 使用 `com.wuqin.shellxhellobridge`。
 - 启动入口仍使用旧通知，不等待 UI 完成，不重试；`0ms` 仅表示无固定等待，不代表整体零延迟。
-- 锁定 SHELLX 11.3 / Hello 6.8.0-8 / iOS 16+。不同版本需重新验证混淆接口。
+- 安装仍要求 SHELLX（`com.iosdump.shellx`）、Hello 键盘侠（`cn.zqbb.hello.keyboard.ai`）和 iOS 16+，但不限制 SHELLX 或 Hello 的版本。原运行接口以 SHELLX 11.3 与 Hello 6.8.0-8 为基线；本地新增 Hello 6.8.0-12 的显式接口候选，不表示兼容所有版本，仍需编译和真机验收。
+
+## Hello 6.8.0-12 接口适配（待构建与真机验收）
+
+新版 Hello 的原生动作类与截图结构探针改名，取消安装版本限制不会自动适配运行接口。本修订仅增加明确的新旧候选：图片类 `TBPJTG` / `NYIBQT`，截图探针 `JRCTXM +UEPXOD:` / `TOOMZY +GHXOAG:`。每个候选仍按原方法类型检查；不扫描任意类、不混配类和方法，也不直接调用两个私有截图方法。
+
+图片类在创建对象前选定；保留四个完整 ID、动作号和 ID 回读校验、原生 `shouldRegister`、注册后确认及去重。原生拒绝后不换类重试。已有任一受支持类的同 ID 对象通过检查后直接保留。截图仍仅发送原通知一次，不代表原生授权或 UI 已成功。菜单开关、别名、图标和其他生产模块不改，仍只有一次主队列启动注册。详见 `HELLO-68012-COMPAT.md`。
 
 ## 构建与验证
 

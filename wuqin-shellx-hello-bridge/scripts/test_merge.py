@@ -25,7 +25,20 @@ def check(condition, label):
 
 # Four native image actions remain in Hello/SHELLX's existing contract.
 check('for (int action = 1; action <= 4; action++)' in SRC, 'native action slots 1..4')
-check('NSClassFromString(@"TBPJTG")' in SRC, 'Hello native action class')
+check('@[@"TBPJTG", @"NYIBQT"]' in SRC and
+      'wuqin_shellxhellobridge_nativeClassIsSupported(cls)' in SRC and
+      'wuqin_shellxhellobridge_nativeClassForPlugin(nil)' in SRC,
+      'explicit old/new native action classes, ABI checked before construction')
+check('wuqin_shellxhellobridge_nativeClassForPlugin(value)' in SRC,
+      'existing objects from either supported class are retained without duplicates')
+probe = SRC.split('static BOOL wuqin_shellxhellobridge_launcherAvailable(void)', 1)[1].split(
+    'static BOOL wuqin_shellxhellobridge_containsLauncher', 1)[0]
+check('NSClassFromString(@"JRCTXM"), NSSelectorFromString(@"UEPXOD:")' in probe and
+      'NSClassFromString(@"TOOMZY"), NSSelectorFromString(@"GHXOAG:")' in probe and
+      probe.count('wuqin_shellxhellobridge_launcherInterfaceIsSupported(') == 2,
+      'only the two paired, versioned screenshot ABI probes')
+check('objc_getClassList' not in SRC and '[cls GHXOAG:' not in SRC and
+      'performSelector:' not in SRC, 'no class scan or direct private screenshot call')
 check('NSClassFromString(@"SHELLXPluginManager")' in SRC, 'SHELLX manager')
 check('[plugin shouldRegister]' in SRC, 'respect Hello shouldRegister')
 check('[manager registerPlugin:plugin]' in SRC, 'register native Hello actions')
@@ -67,8 +80,11 @@ check(not (ROOT / 'Sources/WuqinShellXHelloBridgeStartup.h').exists() and
 
 # One package, one dylib, bounded SpringBoard + Settings injection, no skill-derived naming.
 check('Package: com.wuqin.shellxhellobridge' in CONTROL, 'wuqin Debian package identity')
-check('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in CONTROL, 'pinned Hello dependency')
-check('com.iosdump.shellx (= 11.3)' in CONTROL, 'pinned SHELLX dependency')
+depends_line = next(line for line in CONTROL.splitlines() if line.startswith('Depends:'))
+depends = [item.strip() for item in depends_line.partition(':')[2].split(',')]
+for package_id in ('cn.zqbb.hello.keyboard.ai', 'com.iosdump.shellx'):
+    check([item for item in depends if package_id in item] == [package_id],
+          f'{package_id} required without a version constraint')
 check('Conflicts: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'replace separate prior packages')
 check('Replaces: com.axs.shellxhellobridge' in CONTROL and 'com.axs.shellxhellolauncher' in CONTROL, 'package migration metadata')
 check(MAKE.count('_FILES =') == 1 and all(name in MAKE for name in (

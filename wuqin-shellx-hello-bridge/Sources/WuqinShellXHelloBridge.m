@@ -6,7 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-// Merged integration for Hello 6.8.0-8 and SHELLX 11.3.
+// Merged integration for Hello 6.8.0-8 / 6.8.0-12 and SHELLX 11.3.
 // Native Hello image actions are registered unchanged; the separate launcher
 // remains a no-argument plugin and posts exactly one Darwin notification.
 @protocol WuqinShellXHelloBridgeNativePlugin <NSObject>
@@ -51,6 +51,17 @@ static BOOL wuqin_shellxhellobridge_nativeClassIsSupported(Class cls) {
         wuqin_shellxhellobridge_methodType(cls, @selector(pluginIdentifier), 0, "@");
 }
 
+// Explicit, versioned class names only; never scan arbitrary native classes.
+// Pick a structurally supported class before constructing/checking any action.
+static Class wuqin_shellxhellobridge_nativeClassForPlugin(id plugin) {
+    for (NSString *name in @[@"TBPJTG", @"NYIBQT"]) {
+        Class cls = NSClassFromString(name);
+        if (wuqin_shellxhellobridge_nativeClassIsSupported(cls) &&
+            (!plugin || [plugin isKindOfClass:cls])) return cls;
+    }
+    return Nil;
+}
+
 static NSSet<NSString *> *wuqin_shellxhellobridge_existingIDs(id collection) {
     NSArray *values = nil;
     if ([collection isKindOfClass:[NSDictionary class]]) {
@@ -73,15 +84,22 @@ static NSSet<NSString *> *wuqin_shellxhellobridge_existingIDs(id collection) {
     return ids;
 }
 
-static BOOL wuqin_shellxhellobridge_launcherAvailable(void) {
-    Class cls = NSClassFromString(@"JRCTXM");
-    Method method = cls ? class_getClassMethod(cls, NSSelectorFromString(@"UEPXOD:")) : NULL;
+static BOOL wuqin_shellxhellobridge_launcherInterfaceIsSupported(Class cls, SEL selector) {
+    Method method = cls ? class_getClassMethod(cls, selector) : NULL;
     if (!method || method_getNumberOfArguments(method) != 3) return NO;
     char type[8] = {0};
     method_getReturnType(method, type, sizeof(type));
     if (type[0] != 'v') return NO;
     method_getArgumentType(method, 2, type, sizeof(type));
     return type[0] == '@';
+}
+
+static BOOL wuqin_shellxhellobridge_launcherAvailable(void) {
+    // Presence/ABI probes only. Never invoke either private class method.
+    return wuqin_shellxhellobridge_launcherInterfaceIsSupported(
+               NSClassFromString(@"JRCTXM"), NSSelectorFromString(@"UEPXOD:")) ||
+           wuqin_shellxhellobridge_launcherInterfaceIsSupported(
+               NSClassFromString(@"TOOMZY"), NSSelectorFromString(@"GHXOAG:"));
 }
 
 static BOOL wuqin_shellxhellobridge_containsLauncher(id collection) {
@@ -151,8 +169,8 @@ static void wuqin_shellxhellobridge_requestScreenshotUI(void) {
 
 static void wuqin_shellxhellobridge_registerImageActions(
     id<WuqinShellXHelloBridgeNativeManager> manager) {
-    Class helloClass = NSClassFromString(@"TBPJTG");
-    if (!wuqin_shellxhellobridge_nativeClassIsSupported(helloClass)) return;
+    Class helloClass = wuqin_shellxhellobridge_nativeClassForPlugin(nil);
+    if (!helloClass) return;
     id collection = [manager plugins];
     NSSet *existing = wuqin_shellxhellobridge_existingIDs(collection);
     if (!existing) return;
@@ -162,7 +180,7 @@ static void wuqin_shellxhellobridge_registerImageActions(
             NSArray *values = [collection isKindOfClass:NSDictionary.class] ? [collection allValues]
                 : ([collection isKindOfClass:NSSet.class] ? [collection allObjects] : collection);
             for (id value in values) {
-                if (![value isKindOfClass:helloClass]) continue;
+                if (!wuqin_shellxhellobridge_nativeClassForPlugin(value)) continue;
                 id<WuqinShellXHelloBridgeNativePlugin> plugin = value;
                 if ([plugin mySnapperAction_] != action || ![[plugin pluginIdentifier] isEqual:identifier]) continue;
                 if ([plugin respondsToSelector:@selector(shouldRegister)] && ![plugin shouldRegister]) break;

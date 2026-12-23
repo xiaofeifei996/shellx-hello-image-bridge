@@ -17,12 +17,25 @@ def require(ok, message):
     if not ok:
         raise ValueError(message)
 
+def check_dependencies(value):
+    expected = ('mobilesubstrate', 'firmware (>= 16.0)', 'com.iosdump.shellx',
+                'cn.zqbb.hello.keyboard.ai')
+    parts = [part.strip() for part in value.split(',')]
+    require(len(parts) == len(expected) and set(parts) == set(expected),
+            'Expected unversioned Hello/SHELLX and unchanged platform dependencies')
+
+
 def source():
     text = (ROOT / 'Sources' / (NAME + '.m')).read_text()
     require('for (int action = 1; action <= 4; action++)' in text, 'Action slots must remain 1..4')
     require('NSClassFromString(@"SHELLXPluginManager")' in text, 'Missing native manager')
-    require('NSClassFromString(@"TBPJTG")' in text, 'Missing native Hello image class')
-    require('NSClassFromString(@"JRCTXM")' in text and 'UEPXOD:' in text, 'Missing screenshot UI availability check')
+    require('@[@"TBPJTG", @"NYIBQT"]' in text and
+            'wuqin_shellxhellobridge_nativeClassForPlugin(nil)' in text and
+            'wuqin_shellxhellobridge_nativeClassForPlugin(value)' in text,
+            'Missing explicit old/new native Hello image classes')
+    require('NSClassFromString(@"JRCTXM"), NSSelectorFromString(@"UEPXOD:")' in text and
+            'NSClassFromString(@"TOOMZY"), NSSelectorFromString(@"GHXOAG:")' in text,
+            'Missing paired old/new screenshot UI availability checks')
     require('[plugin shouldRegister]' in text, 'Native registration decision must be respected')
     entry = text.split('__attribute__((constructor))', 1)[1]
     require(entry.count('dispatch_async(dispatch_get_main_queue(), ^{') == 1 and
@@ -71,6 +84,8 @@ def source():
     workflow = workflow_path.read_text()
     require('sh build.sh roothide' in workflow, 'Missing RootHide build')
     control = (ROOT / 'control').read_text()
+    check_dependencies(next((line.partition(':')[2] for line in control.splitlines()
+                             if line.startswith('Depends:')), ''))
     require('Package: ' + PKG in control, 'Wrong package ID')
     require('Conflicts: com.axs.shellxhellobridge' in control and
             'com.axs.shellxhellolauncher' in control, 'Old packages must not coexist')
@@ -193,7 +208,7 @@ def package(path):
     ctl, files = untar(controls[0]), untar(bodies[0])
     fields = dict(line.split(': ', 1) for line in ctl['control'].decode().splitlines() if ': ' in line)
     require(fields.get('Package') == PKG and fields.get('Architecture') == 'iphoneos-arm64e', 'Wrong identity or package architecture')
-    require('cn.zqbb.hello.keyboard.ai (= 6.8.0-8)' in fields.get('Depends', ''), 'Missing exact Hello dependency')
+    check_dependencies(fields.get('Depends', ''))
     base = 'Library/MobileSubstrate/DynamicLibraries/' + NAME
     require(set(files) == {base + '.dylib', base + '.plist'}, 'Unexpected payload files or layout')
     require(plistlib.loads(files[base + '.plist']) == {'Filter': {'Bundles': ['com.apple.springboard', 'com.apple.Preferences']}}, 'Wrong package injection filter')
