@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -15,7 +16,16 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_OPTIONS(NSUInteger, UIControlEvents) {
     UIControlEventTouchUpInside = 1UL << 6,
 };
+@interface UIImage : NSObject
+@property(nonatomic, assign, nullable) CGImageRef CGImage;
+@property(nonatomic, getter=isSymbolImage) BOOL symbolImage;
++ (nullable UIImage *)systemImageNamed:(NSString *)name;
+@end
+@interface UIImageView : UIView
+@property(nonatomic, strong, nullable) UIImage *image;
+@end
 @interface UIControl : UIView
+@property(nonatomic, strong, nullable) UIImageView *iconView;
 @property(nonatomic, copy) NSString *fixtureAction;
 @property(nonatomic, copy, nullable) NSString *fixtureIdentifier;
 @property(nonatomic, strong) UILabel *titleLabel;

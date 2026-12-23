@@ -136,6 +136,15 @@ void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
 @end
 @implementation UIView
 @end
+static UIImage *WuqinFixtureStar, *WuqinFixtureNativeIcon;
+@implementation UIImage
++ (UIImage *)systemImageNamed:(NSString *)name {
+    return [name isEqual:@"sparkles"] ? WuqinFixtureStar : nil;
+}
+- (void)dealloc { if (_CGImage) CGImageRelease(_CGImage); }
+@end
+@implementation UIImageView
+@end
 @interface UIControl (WuqinFixtureBind)
 - (void)addTarget:(id)target action:(SEL)action forControlEvents:(UIControlEvents)events;
 @end
@@ -248,6 +257,9 @@ static void NativeReload(id self, SEL command) {
         NSString *row = index.intValue ? [NSString stringWithFormat:@"plugin_cn.zqbb.snapper3.plugin.ai.action.%@", index] : @"missing";
         UIControl *b = [NSClassFromString(initial ? @"SSSquareButton" : @"SSMenuIconTextButton") new];
         b.titleLabel = [UILabel new]; b.titleLabel.text = @"native";
+        if (WuqinFixtureNativeIcon) {
+            b.iconView = [UIImageView new]; b.iconView.image = WuqinFixtureNativeIcon;
+        }
         SEL action = NSSelectorFromString(initial ? @"pluginInitBtnTapped:" : @"pluginActionBtnTapped:");
         if (Buttons.count == 5) action = NSSelectorFromString(@"unrelated:");
         ((id (*)(id, SEL, id))objc_msgSend)(self, NSSelectorFromString(@"pluginForId:"), row);
@@ -420,6 +432,61 @@ static void TestNamesABIGuards(BOOL badList, BOOL badMenu) {
 static void WuqinFixturePlist(NSString *path, NSDictionary *dict) {
     NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:dict format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     Check([bytes writeToFile:path atomically:YES], "fixture plist is available");
+}
+static UIImage *WuqinFixtureMask(int index) {
+    CGContextRef ctx = CGBitmapContextCreate(NULL, 16, 16, 8, 16, NULL, kCGImageAlphaOnly);
+    Check(ctx != NULL, "fixture alpha context created");
+    uint8_t *a = CGBitmapContextGetData(ctx);
+    memset(a, index < 0 ? 255 : 0, 256);
+    if (index >= 0) {
+        for (int i = 0; i < 60; i++)
+            a[(5 + i / 10) * 16 + 3 + i % 10] = WuqinMenuTextMasks[index][i];
+        a[100] += 2; // tolerate a small, nonzero resampling difference
+    }
+    UIImage *img = [UIImage new];
+    img.CGImage = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    Check(img.CGImage != NULL, "fixture bitmap created");
+    return img;
+}
+static void WuqinFixtureIcons(void) {
+    Host = @"com.apple.springboard"; Buttons = [NSMutableArray array]; RegisterManager();
+    wuqin_shellxhellobridge_installPluginNameRefresh();
+    id area = [NSClassFromString(@"SSAreaCaptureWindow") new];
+    void (^rebuild)(void) = ^{ ((void (*)(id, SEL))objc_msgSend)(area, NSSelectorFromString(@"reloadPluginsUI")); };
+    NSString *four = [@"plugin_" stringByAppendingString:Hello(4)];
+    NSString *three = [@"plugin_" stringByAppendingString:Hello(3)];
+    NSDictionary *plain = @{@"id":four};
+    WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"A", @"wantSnapperAction3":@"B"});
+    WuqinFixturePlist(Menus, @{@"AreaInitialMenuConfig":@[plain],
+                               @"AreaActionMenuConfig":@[@{@"id":three, @"customSFSymbol":@"heart"},plain]});
+    WuqinFixtureStar = [UIImage new]; WuqinFixtureStar.symbolImage = YES;
+    for (int k = 0; k < 4; k++) {
+        WuqinFixtureNativeIcon = WuqinFixtureMask(k); rebuild();
+        Check(Buttons[0].iconView.image == WuqinFixtureStar && Buttons[2].iconView.image == WuqinFixtureStar,
+              "all four known masks work on either bar regardless of slot");
+        Check([Buttons[0].titleLabel.text isEqual:@"A"] && [Buttons[1].titleLabel.text isEqual:@"B"],
+              "image change preserves title resolution");
+        Check(Buttons[1].iconView.image == WuqinFixtureNativeIcon, "SF override wins even if image matches");
+        for (NSUInteger i = 3; i < 6; i++) Check(Buttons[i].iconView.image == WuqinFixtureNativeIcon,
+              "unrecognized ID, lookup or target stays native");
+    }
+    WuqinFixtureNativeIcon.symbolImage = YES; rebuild();
+    Check(Buttons[0].iconView.image == WuqinFixtureNativeIcon, "symbol with matching pixels stays native");
+    WuqinFixtureNativeIcon = WuqinFixtureMask(-1); rebuild();
+    Check(Buttons[0].iconView.image == WuqinFixtureNativeIcon, "ordinary bitmap preserved");
+    WuqinFixtureNativeIcon = WuqinFixtureMask(3);
+    WuqinFixturePlist(Menus, @{@"AreaInitialMenuConfig":@[@{@"id":four, @"customIconPath":@"file.png"}],
+                               @"AreaActionMenuConfig":@[plain]});
+    rebuild();
+    Check(Buttons[0].iconView.image == WuqinFixtureStar && Buttons[2].iconView.image == WuqinFixtureNativeIcon,
+          "return to fallback; independent file override in initial bar");
+    Check(Buttons[1].iconView.image == WuqinFixtureNativeIcon, "missing row stays native");
+    WuqinFixtureStar = nil; rebuild();
+    Check(Buttons[0].iconView.image == WuqinFixtureNativeIcon, "unavailable sparkles stays native");
+    WuqinFixtureStar = [UIImage new];
+    WuqinFixturePlist(Menus, @{@"AreaActionMenuConfig":@[plain,plain]}); rebuild();
+    Check(Buttons[0].iconView.image == WuqinFixtureNativeIcon, "ambiguous ID stays native");
 }
 static void WuqinFixtureFollow(void) {
     Host = @"com.apple.Preferences"; InstallNames();
@@ -611,6 +678,7 @@ int main(int argc, char **argv) {
         if ([Mode isEqual:@"snapshot"]) TestSnapshotRows();
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
         else if ([Mode isEqual:@"alias-follow"]) WuqinFixtureFollow();
+        else if ([Mode isEqual:@"icon-follow"]) WuqinFixtureIcons();
         else if ([Mode isEqual:@"dialog-follow"]) WuqinFixtureDialogFollow();
         else if ([Mode isEqual:@"bad-dialog-abi"] || [Mode isEqual:@"bad-item-abi"]) WuqinFixtureDialogABI();
         else if ([Mode isEqual:@"springboard"]) TestSpringBoard();

@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <substrate.h>
@@ -83,21 +84,104 @@ static id wuqin_menurefresh_lookup(id self, SEL cmd, id row) {
     return plugin;
 }
 
+// Alpha fingerprints of the four known small text bitmaps (Hello 6.8.0-8).
+// Keep the central 10x6 of a 16x16 high-quality alpha draw, not image files.
+// Match the actual displayed artwork, never an action name or a fixed slot.
+static const uint8_t WuqinMenuTextMasks[4][60] = {
+    {
+          4,  11,  12,  14,   3,   3,  11,   6,  12,   2,
+         31,  54,  60,  67,  58,  56,  93,  83,  91,  25,
+         58,  67,  65,  68,  59,  36,  87,  92,  65,   9,
+         58,  70,  68,  70,  58,  48,  97,  89,  87,  22,
+         58,  17,  17,  58,  53,  26,  97,  73,  90,   0,
+          8,   1,   0,  19,   3,   4,  12,   9,  12,   0,
+    },
+    {
+          9,  20,  18,  20,   8,   3,   5,   5,   9,   1,
+         63,  97, 100,  86,  54,  71, 102,  66, 100,  36,
+         65,  88, 115,  79,  52,  96, 137,  96,  88,  18,
+         64,  66,  94,  54,  51,  86, 137, 109, 112,  25,
+         69,  77,  91,  84,  65,  59,  90,  57,  81,  16,
+         10,  12,   8,  11,  11,   3,  11,   0,   4,   0,
+    },
+    {
+         17,  29,  20,   6,   2,   0,   7,  24,   4,   0,
+         62, 106, 104,  85,  63,  69,  80,  98,  79,  61,
+         45, 104,  70,  63,  53,  23,  43,  86,  74,  21,
+         48, 107,  62,  98,  31,  42,  62, 115,  69,  35,
+         56,  91, 102,  84,  55,   4,  19,  82,   7,   3,
+          0,   1,  25,   3,  16,   0,  18,  29,   0,   0,
+    },
+    {
+          1,   4,   0,   0,   0,   2,   2,   5,   4,   1,
+         71, 114,  84, 100,  32,  51,  67, 108, 110,  21,
+         99, 163, 112, 124,  54,  65,  61, 134, 123,  23,
+        102, 143, 121, 130,  50,  68,  72, 128, 117,  29,
+        108, 155, 108, 105,  41,  78,  79, 112,  94,  26,
+         31,  40,  46,  46,  12,  20,   5,  16,   7,   0,
+    },
+};
+
+static int wuqin_menurefresh_textMask(const uint8_t alpha[256]) {
+    int outside = 0;
+    for (int i = 0; i < 256; i++) {
+        if (i / 16 < 5 || i / 16 > 10 || i % 16 < 3 || i % 16 > 12)
+            outside += alpha[i];
+    }
+    if (outside > 96) return 0;
+    // L1 error across the whole grid: allow resampling, reject unrelated ink.
+    for (int k = 0; k < 4; k++) {
+        int error = outside;
+        for (int i = 0; i < 60; i++)
+            error += abs(alpha[(5 + i / 10) * 16 + 3 + i % 10] - WuqinMenuTextMasks[k][i]);
+        if (error <= 720) return 1;
+    }
+    return 0;
+}
+
+static void wuqin_menurefresh_textIcon(id button) {
+    SEL getter = NSSelectorFromString(@"iconView");
+    if (!wuqin_menurefresh_hasSignature(class_getInstanceMethod([button class], getter), "@", 2)) return;
+    UIImageView *view = ((id (*)(id, SEL))objc_msgSend)(button, getter);
+    if (![view isKindOfClass:UIImageView.class]) return;
+    UIImage *image = view.image;
+    if (![image isKindOfClass:UIImage.class] || [image isSymbolImage]) return;
+    CGImageRef bitmap = image.CGImage;
+    if (!bitmap) return;
+    size_t width = CGImageGetWidth(bitmap);
+    if (width < 16 || width > 512 || width != CGImageGetHeight(bitmap)) return;
+    uint8_t alpha[256] = {0};
+    CGContextRef ctx = CGBitmapContextCreate(alpha, 16, 16, 8, 16, NULL, kCGImageAlphaOnly);
+    if (!ctx) return;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, 16, 16), bitmap);
+    CGContextRelease(ctx);
+    if (!wuqin_menurefresh_textMask(alpha)) return;
+    UIImage *star = [UIImage systemImageNamed:@"sparkles"];
+    if (star && view.image == image) view.image = star;
+}
+
 static void wuqin_menurefresh_bind(WuqinMenuRefreshBindIMP original, id button, SEL cmd,
                                    id target, SEL action, UIControlEvents events) {
-    NSString *title = nil;
+    NSDictionary *entry = nil;
     if ([NSThread isMainThread] && WuqinMenuRefreshRow && target == WuqinMenuRefreshWindow) {
         NSString *row = WuqinMenuRefreshRow;
         WuqinMenuRefreshRow = nil;
         if (events == UIControlEventTouchUpInside) {
-            if (action == NSSelectorFromString(@"pluginInitBtnTapped:")) title = WuqinMenuRefreshBars.firstObject[row];
-            if (action == NSSelectorFromString(@"pluginActionBtnTapped:")) title = WuqinMenuRefreshBars.lastObject[row];
+            if (action == NSSelectorFromString(@"pluginInitBtnTapped:")) entry = WuqinMenuRefreshBars.firstObject[row];
+            if (action == NSSelectorFromString(@"pluginActionBtnTapped:")) entry = WuqinMenuRefreshBars.lastObject[row];
         }
     }
     original(button, cmd, target, action, events);
+    if (!entry) return;
+    NSString *title = entry[@"title"];
     if (!title.length) return;
     id label = ((id (*)(id, SEL))objc_msgSend)(button, NSSelectorFromString(@"titleLabel"));
     if ([label isKindOfClass:UILabel.class]) ((UILabel *)label).text = title;
+    if ([entry[@"checkIcon"] boolValue]) {
+        @try { wuqin_menurefresh_textIcon(button); }
+        @catch (__unused NSException *exception) { /* keep the native image */ }
+    }
 }
 
 static void wuqin_menurefresh_square(id b, SEL c, id t, SEL a, UIControlEvents e) {

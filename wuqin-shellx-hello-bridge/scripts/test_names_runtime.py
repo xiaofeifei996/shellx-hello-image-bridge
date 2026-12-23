@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = ROOT / "scripts/names-test-include"
 MODES = (
     "snapshot", "preferences", "springboard", "other", "off-main", "alias-follow",
-    "dialog-follow", "bad-dialog-abi", "bad-item-abi",
+    "dialog-follow", "icon-follow", "bad-dialog-abi", "bad-item-abi",
     "bad-list-abi", "bad-menu-abi", "bad-manager-shared-abi",
     "bad-manager-sync-abi", "nil-manager", "throw-manager", "late-class",
 )
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="wuqin-names-runtime-") as temp_dir:
         [
             "xcrun", "--sdk", "macosx", "clang", "-fobjc-arc", "-fblocks",
             "-Wall", "-Wextra", "-Werror", "-DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1",
-            "-I", str(INCLUDE), "-framework", "Foundation",
+            "-I", str(INCLUDE), "-framework", "Foundation", "-framework", "CoreGraphics",
             str(ROOT / "scripts/test_names_runtime.m"), "-o", str(executable),
         ], cwd=ROOT, check=True,
     )

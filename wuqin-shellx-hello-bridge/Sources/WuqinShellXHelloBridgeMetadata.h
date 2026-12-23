@@ -8,7 +8,7 @@
 
 #import <Foundation/Foundation.h>
 
-// Resolved titles, keyed by full SHELLX row IDs. Missing entries stay native.
+// Each bar maps full SHELLX row IDs to {title, checkIcon}. Missing entries stay native.
 NSArray<NSDictionary *> *wuqin_shellxsettingsnames_bars(void);
 
 #endif

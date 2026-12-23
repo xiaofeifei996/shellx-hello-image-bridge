@@ -6,6 +6,10 @@
 2. 增加「Hello 截图」底部菜单项；按下后沿用已测试分支的 0ms 主队列异步交接，向 Darwin 通知 `cn.zqbb.hello.keyboard.ai.screenshot.notif` 发送一次请求。它不保证 Hello UI 一定打开。
 3. 在 SHELLX「截图设置 → 调用指令」原生 action sheet 末尾、取消项之前添加 `Hello 截图：prefs://root=shellx_hello`；点击后按 SHELLX 原生语义复制 URL，不直接打开。
 
+## 截图菜单中的图标（待真机验收）
+
+仅在初始栏和框选控制栏原生按钮绑定后检查四个 Hello 动作。按实际图片的透明度分布识别已知的「问答 / 图解 / 取字 / 翻译」小字位图，命中才用系统 `sparkles` 显示；不按功能名猜测。因此即使某内置动作实际返回同样的小字图，也会显示星光。正常系统图标、其他位图与 SHELLX 各栏自选图片 / SF 图标保持原样。没有可靠的行配置或匹配失败时不替换。不会改动原图文件、设置页图标或保存菜单配置。
+
 ## 动作名称刷新（实验性，仍待真机验证）
 
 SpringBoard 仍由 SHELLX 11.3 原生 `SHELLXPluginManager syncPluginsToSettings` 生成插件元数据快照；原有 `SSAreaCaptureWindow reloadPluginsUI` 仍在菜单重建前同步，之后始终调用 SHELLX 原实现。

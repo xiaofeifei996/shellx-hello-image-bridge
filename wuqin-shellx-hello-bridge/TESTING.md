@@ -40,6 +40,12 @@ The source regression is static inspection, not Objective-C compilation or runti
 
 `python3 scripts/test_settings_runtime.py` requires macOS. It compiles the unchanged production Settings adapter against Foundation and a small mock UIKit/Substrate implementation, then exercises nine isolated process modes: native-list ordering/copy confirmation, duplicate registration/entry refusal, unrelated menus and exception-scope restoration, non-Preferences host refusal, delayed class and method loading, and incompatible method ABI refusal. Failed fixture assertions return nonzero. This is a Foundation/Objective-C host test, not a real UIKit, Substrate-injector or device UI test. CI saves its output in `evidence/host-settings-runtime.txt`.
 
+## Screenshot-menu text icon checks
+
+- `icon-follow` exercises the actual binding and bitmap path with mock UIKit and macOS CoreGraphics, including mixed row order, separate overrides, missing and duplicate rows, nonmatching raster art, real symbol flags, and a missing replacement. Neither new hooks nor a new notification are needed.
+- The 16×16 alpha grid uses the central 10×6 of four reference masks. In the offline 2×/3× render set (12–48 pt), text masks had L1 error below 220, other sampled art above 4200. Allow up to 720 for resampling, with at most 96 alpha units outside the reference region. This is not OCR or a guarantee for unknown artwork.
+- Device check still required: switch one slot from a text-fallback action to proofreading and directly back; expect `sparkles` → native lasso → `sparkles`. Check both bars, set a file and an SF override independently, then clear each. Ensure button titles, taps, unrelated items and the original icon files are unchanged by the replacement.
+
 ## Name refresh host regression scope
 
 - `dialog-follow` simulates SHELLX 11.3 selecting a row (`pendingEditItemId`), presenting `自定义` and then `重命名`. It tests retired aliases, same-text rows, all four IDs, both menus, unrelated dialogs, and cancellation without editing the row. `bad-dialog-abi` and `bad-item-abi` check optional hook fallback.

@@ -164,8 +164,24 @@ NSArray<NSDictionary *> *wuqin_shellxsettingsnames_bars(void) {
     id prefs = wuqin_shellxsettingsnames_plist(@"/var/mobile/Library/Preferences/com.iosdump.screenshotshell.plist");
     if (![prefs isKindOfClass:NSDictionary.class]) return nil;
     NSMutableArray *bars = [NSMutableArray array];
-    for (NSString *key in @[WuqinShellXSettingsNamesInitial, WuqinShellXSettingsNamesAction])
-        [bars addObject:wuqin_shellxsettingsnames_resolve(names, prefs[key] ?: @[], key)];
+    for (NSString *key in @[WuqinShellXSettingsNamesInitial, WuqinShellXSettingsNamesAction]) {
+        NSArray *items = prefs[key] ?: @[];
+        NSDictionary *titles = wuqin_shellxsettingsnames_resolve(names, items, key);
+        NSMutableDictionary *bar = [NSMutableDictionary dictionary];
+        // Keep the native per-bar override even when it points to a text icon.
+        // No second preferences read; the name resolver already rejects duplicates.
+        for (NSString *rowID in titles) {
+            BOOL checkIcon = NO;
+            for (id item in items) {
+                if (![item isKindOfClass:NSDictionary.class] || ![rowID isEqual:item[@"id"]]) continue;
+                id file = item[@"customIconPath"], symbol = item[@"customSFSymbol"];
+                checkIcon = (!file || [file isEqual:@""]) && (!symbol || [symbol isEqual:@""]);
+                break;
+            }
+            bar[rowID] = @{@"title":titles[rowID], @"checkIcon":@(checkIcon)};
+        }
+        [bars addObject:bar];
+    }
     return bars;
 }
 
