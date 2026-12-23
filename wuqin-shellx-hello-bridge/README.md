@@ -14,7 +14,7 @@
 
 SpringBoard 仍由 SHELLX 11.3 原生 `SHELLXPluginManager syncPluginsToSettings` 生成插件元数据快照；原有 `SSAreaCaptureWindow reloadPluginsUI` 仍在菜单重建前同步，之后始终调用 SHELLX 原实现。
 
-现在 Preferences 打开 SHELLX 插件列表或菜单排序页时，会先呈现本地已有快照，再通过固定的 metadata-only Darwin 唤醒请求 SpringBoard 同步。SpringBoard 主线程按 ABI 守卫调用原生同步，并通知 Preferences 重新读取；请求合并、节流，页面重试次数有上限。通知不包含路径、偏好值、图片或 URL，也不打开截图 UI。若快照读取短暂失败，菜单排序页保留最后一次有效名称。
+现在 Preferences 打开 SHELLX 插件列表或菜单排序页时，先用本地数据，再通过固定的 metadata-only Darwin 唤醒请求 SpringBoard 同步。底部初始菜单与框选控制菜单在转场开始前准备四项显示名，同步已建行，后续建行复用该页结果，不在每行读取文件。设置从后台返回时也先刷新当前可见的菜单。转场结束或重新激活后仍会复核；本地数据尚未更新、系统切换应用的静态预览不在首屏保证范围。SpringBoard 主线程按 ABI 守卫调用原生同步，并通知 Preferences 重新读取；请求合并、节流，页面重试次数有上限。通知不包含路径、偏好值、图片或 URL，也不打开截图 UI。若快照读取短暂失败，菜单排序页保留最后一次有效名称。
 
 插件列表仍由原生 `reloadSpecifiers` 重建。菜单排序页和截图两栏仅按完整 ID 处理 action.1–4，优先读取 Hello `wantSnapperAction1..4`，以插件快照作为备用。仅覆盖显示文字，不改原生菜单、配置或动作执行。`V15-ALIAS-FIX.md` 描述的是历史版本 42。
 

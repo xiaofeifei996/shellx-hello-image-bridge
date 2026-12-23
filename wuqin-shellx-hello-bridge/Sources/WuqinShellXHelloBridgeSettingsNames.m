@@ -39,6 +39,7 @@ static char WuqinShellXSettingsNamesBaselineValidKey;
 static NSHashTable<UIViewController *> *WuqinShellXSettingsNamesVisibleLists;
 static NSHashTable<UIViewController *> *WuqinShellXSettingsNamesVisibleMenus;
 static void (*WuqinShellXSettingsNamesListAppear)(id, SEL, BOOL);
+static void (*WuqinShellXSettingsNamesMenuWillAppear)(id, SEL, BOOL);
 static void (*WuqinShellXSettingsNamesMenuAppear)(id, SEL, BOOL);
 static UITableViewCell *(*WuqinShellXSettingsNamesMenuCell)(id, SEL, UITableView *, NSIndexPath *);
 
@@ -290,12 +291,9 @@ static void wuqin_shellxsettingsnames_present(id self, SEL cmd, UIViewController
     WuqinShellXSettingsNamesPresent(self, cmd, view, animated, completion);
 }
 
-static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controller, NSDictionary *names) {
-    if (![names isKindOfClass:[NSDictionary class]] || !wuqin_shellxsettingsnames_pageIsVisible(controller) ||
-        object_getClass(controller) != WuqinShellXSettingsNamesMenuClass) return;
-    NSString *scope = wuqin_shellxsettingsnames_scope(controller);
-    if (!scope) return;
+static void wuqin_shellxsettingsnames_applyMenuNamesForScope(UIViewController *controller, NSDictionary *names, NSString *scope) {
     NSArray *items = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"items"));
+    if (![items isKindOfClass:NSArray.class] || !items.count) return;
     NSDictionary *previous = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
     names = wuqin_shellxsettingsnames_resolve(names, items, scope, nil);
     objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey,
@@ -305,6 +303,31 @@ static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controlle
     // Change only existing labels, preserving native items, aliases and editing state.
     for (UITableViewCell *cell in table.visibleCells)
         wuqin_shellxsettingsnames_title(controller, cell, [table indexPathForCell:cell], names, previous);
+}
+
+// Asynchronous refreshes still require an unobscured, on-screen page.
+static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controller, NSDictionary *names) {
+    if (![names isKindOfClass:NSDictionary.class] || !wuqin_shellxsettingsnames_pageIsVisible(controller) ||
+        object_getClass(controller) != WuqinShellXSettingsNamesMenuClass) return;
+    NSString *scope = wuqin_shellxsettingsnames_scope(controller);
+    if (scope) wuqin_shellxsettingsnames_applyMenuNamesForScope(controller, names, scope);
+}
+
+// The incoming page need not have a window yet. Read once, never on cell
+// creation. On foreground return this is called only for visible menus.
+static void wuqin_shellxsettingsnames_prepareMenu(UIViewController *controller) {
+    if (object_getClass(controller) != WuqinShellXSettingsNamesMenuClass || !controller.isViewLoaded) return;
+    NSString *scope = wuqin_shellxsettingsnames_scope(controller);
+    NSDictionary *names = nil;
+    if (scope && wuqin_shellxsettingsnames_read(&names))
+        wuqin_shellxsettingsnames_applyMenuNamesForScope(controller, names, scope);
+}
+
+// 11.3 sets items before attaching the table data source in viewDidLoad.
+// Seed the page before native viewWillAppear can build any further cells.
+static void wuqin_shellxsettingsnames_menuWillAppear(id self, SEL cmd, BOOL animated) {
+    if ([NSThread isMainThread]) wuqin_shellxsettingsnames_prepareMenu(self);
+    WuqinShellXSettingsNamesMenuWillAppear(self, cmd, animated);
 }
 
 // SHELLX 11.3 updates items, calls saveConfig, then reloads the table while
@@ -494,6 +517,11 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
                 MSHookMessageEx(cls, cell, (IMP)wuqin_shellxsettingsnames_cell, (IMP *)&WuqinShellXSettingsNamesMenuCell);
             if (WuqinShellXSettingsNamesMenuCell)
                 MSHookMessageEx(cls, appear, (IMP)wuqin_shellxsettingsnames_menuAppear, (IMP *)&WuqinShellXSettingsNamesMenuAppear);
+            // Keep did-appear fallback if the optional earlier callback is incompatible.
+            SEL will = @selector(viewWillAppear:);
+            if (WuqinShellXSettingsNamesMenuAppear && !WuqinShellXSettingsNamesMenuWillAppear &&
+                wuqin_shellxsettingsnames_signature(cls, will, "v", 3, @encode(BOOL), NULL))
+                MSHookMessageEx(cls, will, (IMP)wuqin_shellxsettingsnames_menuWillAppear, (IMP *)&WuqinShellXSettingsNamesMenuWillAppear);
             // Optional, class-local presentation hook. Never hook UIViewController itself.
             SEL present = @selector(presentViewController:animated:completion:);
             Method ui = class_getInstanceMethod(UIViewController.class, present);
@@ -520,6 +548,13 @@ static void wuqin_shellxsettingsnames_registerCompletion(void) {
 void wuqin_shellxhellobridge_installSettingsNames(void) {
     if (![NSThread isMainThread] || ![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Preferences"]) return;
     wuqin_shellxsettingsnames_registerCompletion();
+    static id foregroundObserver;
+    if (!foregroundObserver)
+        foregroundObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification
+            object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification *note) {
+                for (UIViewController *menu in WuqinShellXSettingsNamesVisibleMenus.allObjects)
+                    if (wuqin_shellxsettingsnames_pageIsVisible(menu)) wuqin_shellxsettingsnames_prepareMenu(menu);
+            }];
     static id activeObserver;
     if (!activeObserver)
         activeObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification

@@ -16,6 +16,7 @@
 
 static unsigned Checks, Failures, HookCalls, Opens, SyncCalls, SharedCalls;
 static unsigned ListAppears, MenuAppears, Reloads, CellCalls, OriginalReloads;
+#define UIApplicationWillEnterForegroundNotification @"WuqinFixtureWillEnterForeground"
 #define UIApplicationDidBecomeActiveNotification @"WuqinFixtureBecameActive"
 static NSString *Host, *Mode, *Snapshot, *Directory, *Slots, *Menus, *TestSuite;
 static NSMutableArray<NSString *> *Events;
@@ -191,6 +192,8 @@ static UIImage *WuqinFixtureStar, *WuqinFixtureNativeIcon;
 @property(nonatomic, strong) NSMutableIndexSet *selection;
 @property(nonatomic, strong) UIView *fixtureView;
 @property(nonatomic) BOOL visible;
+@property(nonatomic, copy) void (^wuqinDuringWillAppear)(void);
+- (void)viewWillAppear:(BOOL)animated;
 - (void)viewDidAppear:(BOOL)animated;
 - (void)viewDidDisappear:(BOOL)animated;
 - (void)reloadSpecifiers;
@@ -207,6 +210,10 @@ static UIImage *WuqinFixtureStar, *WuqinFixtureNativeIcon;
         _selection = [NSMutableIndexSet indexSetWithIndex:2];
     }
     return self;
+}
+- (void)viewWillAppear:(BOOL)animated {
+    Event(animated ? @"will-animated" : @"will-plain");
+    if (self.wuqinDuringWillAppear) self.wuqinDuringWillAppear();
 }
 - (void)viewDidAppear:(BOOL)animated {
     (void)animated; self.visible = YES;
@@ -339,7 +346,7 @@ static void InstallNames(void) {
     RegisterPage("SSPluginsListController", NO);
     RegisterPage("SSMenuOrderController", NO);
     wuqin_shellxhellobridge_installSettingsNames();
-    Check(HookCalls == 5, "list, cell, save, menu appear and menu-local presentation install");
+    Check(HookCalls == 6, "list, cell, save, both menu appearances and menu-local presentation install");
     Check(EventCount([@"register:" stringByAppendingString:@WUQIN_SHELLX_METADATA_COMPLETED]) == 1,
           "Preferences registers completion before any request");
 }
@@ -426,13 +433,84 @@ static void TestNamesABIGuards(BOOL badList, BOOL badMenu) {
         class_addMethod(menu, @selector(tableView:cellForRowAtIndexPath:), (IMP)Sync, "v@:");
     }
     wuqin_shellxhellobridge_installSettingsNames();
-    unsigned expected = badList ? 4 : (badMenu ? 1 : 5);
+    unsigned expected = badList ? 5 : (badMenu ? 1 : 6);
     Check(HookCalls == expected, "incompatible names ABI is rejected without unsafe call");
 }
 static void WuqinFixturePlist(NSString *path, NSDictionary *dict) {
     NSData *bytes = [NSPropertyListSerialization dataWithPropertyList:dict format:NSPropertyListBinaryFormat_v1_0 options:0 error:NULL];
     Check([bytes writeToFile:path atomically:YES], "fixture plist is available");
 }
+static void WuqinFixtureFirstFrame(void) {
+    Host = @"com.apple.Preferences"; InstallNames();
+    wuqin_shellxhellobridge_installSettingsNames();
+    Class cls = NSClassFromString(@"SSMenuOrderController");
+    NSArray *rows = @[
+        @{@"id":[@"plugin_" stringByAppendingString:Hello(4)], @"name":@"中英互译", @"customName":@"翻译"},
+        @{@"id":@"translate", @"name":@"翻译"},
+        @{@"id":[@"plugin_" stringByAppendingString:Hello(1)], @"name":@"问答", @"customName":@"独立"}];
+    Write(@[Row(4, @"中英互译"), Row(1, @"问答")]);
+    for (NSNumber *action in @[@YES, @NO]) {
+        WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"中英互译"});
+        FixturePage *prior = [cls new]; prior.isActionMenu = action.boolValue; prior.items = rows;
+        [prior saveConfig];
+        WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"高情商回话"});
+        FixturePage *page = [cls new]; page.isActionMenu = action.boolValue; page.items = rows;
+        NSIndexPath *zero = [NSIndexPath indexPathWithIndex:0];
+        UITableViewCell *early = [page tableView:page.tableView cellForRowAtIndexPath:zero];
+        Check([early.textLabel.text isEqual:@"翻译"], "prebuilt offscreen row reproduces the native old alias");
+        page.tableView.visibleCells = @[early];
+        unsigned opened = Opens, did = MenuAppears;
+        NSUInteger posts = EventCount(@"post:" WUQIN_SHELLX_METADATA_REQUEST);
+        __weak FixturePage *weakPage = page;
+        __block unsigned calls = 0;
+        page.wuqinDuringWillAppear = ^{
+            FixturePage *p = weakPage;
+            calls++;
+            Check(!p.view.window && MenuAppears == did, "no window or did-appear needed");
+            Check([early.textLabel.text isEqual:@"高情商回话"], "prebuilt label correct before transition");
+            NSArray *expected = @[@"高情商回话", @"翻译", @"独立"];
+            unsigned afterRead = Opens;
+            for (NSUInteger i = 0; i < expected.count; i++) {
+                UITableViewCell *cell = [p tableView:p.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:i]];
+                Check([cell.textLabel.text isEqual:expected[i]], "first returned titles separate plugin, built-in and live alias");
+            }
+            Check(Opens == afterRead, "no disk access per returned cell");
+        };
+        [page viewWillAppear:YES]; page.wuqinDuringWillAppear = nil;
+        Check(calls == 1 && [Events.lastObject isEqual:@"will-animated"], "original appearance called once, preserving animation");
+        Check(!Jobs.count && Opens == opened + 2 && EventCount(@"post:" WUQIN_SHELLX_METADATA_REQUEST) == posts,
+              "one bounded pair of reads, no requests or timers before transition");
+        Advance(0.3);
+        Check([early.textLabel.text isEqual:@"高情商回话"], "correct during transition without any notification");
+        Appear(page);
+        Check([early.textLabel.text isEqual:@"高情商回话"] && MenuAppears == did + 1, "no end-of-transition change");
+        WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"纠错润色"});
+        opened = Opens;
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillEnterForegroundNotification object:nil];
+        Check(Opens == opened + 2 && [early.textLabel.text isEqual:@"纠错润色"], "visible page refreshes once before becoming active");
+        [page viewDidDisappear:YES]; Advance(3);
+        WuqinFixturePlist(Slots, @{@"wantSnapperAction4":@"中英互译"});
+        opened = Opens;
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillEnterForegroundNotification object:nil];
+        Check(Opens == opened && [early.textLabel.text isEqual:@"纠错润色"], "hidden page does not refresh");
+        [page viewWillAppear:NO];
+        Check([early.textLabel.text isEqual:@"中英互译"] && [Events.lastObject isEqual:@"will-plain"], "reentry does not revive old alias");
+        Check([page.items[0][@"customName"] isEqual:@"翻译"] && page.selection.firstIndex == 2, "native alias and selection preserved");
+    }
+    FixturePage *other = [cls new]; other.isEditorMenu = YES; other.items = rows;
+    unsigned opened = Opens; [other viewWillAppear:NO];
+    Check(Opens == opened && [Events.lastObject isEqual:@"will-plain"], "editor menu bypasses preparation");
+}
+
+static void WuqinFixtureBadWillABI(void) {
+    RegisterPage("SSPluginsListController", NO);
+    Class cls = RegisterPage("SSMenuOrderController", NO);
+    class_addMethod(cls, @selector(viewWillAppear:), (IMP)Sync, "i@:i");
+    wuqin_shellxhellobridge_installSettingsNames();
+    Check(HookCalls == 5 && !WuqinShellXSettingsNamesMenuWillAppear, "incompatible early hook skipped independently");
+    ConfigureSnapshotValid(); FixturePage *page = [cls new]; ConfigureItems(page); Appear(page); CheckLabels(page);
+}
+
 static UIImage *WuqinFixtureMask(int index) {
     CGContextRef ctx = CGBitmapContextCreate(NULL, 16, 16, 8, 16, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
     Check(ctx != NULL, "fixture alpha context created");
@@ -546,7 +624,7 @@ static void WuqinFixtureDialogABI(void) {
         @selector(presentViewController:animated:completion:);
     Check(class_addMethod(menu, selector, (IMP)Sync, "v@:"), "supply incompatible optional interface");
     wuqin_shellxhellobridge_installSettingsNames();
-    Check(HookCalls == 4 && !WuqinShellXSettingsNamesPresent && WuqinShellXSettingsNamesMenuAppear,
+    Check(HookCalls == 5 && !WuqinShellXSettingsNamesPresent && WuqinShellXSettingsNamesMenuAppear,
           "unsupported dialog skips only the extra presentation hook");
 }
 
@@ -656,7 +734,7 @@ static void WuqinFixtureResubmit(void) {
 static void WuqinFixtureDialogFollow(void) {
     Host = @"com.apple.Preferences"; InstallNames();
     wuqin_shellxhellobridge_installSettingsNames();
-    Check(HookCalls == 5, "repeated installation does not stack presentation hooks");
+    Check(HookCalls == 6, "repeated installation does not stack menu hooks");
     Write(@[Row(4, @"旧快照")]);
     for (NSNumber *action in @[@YES, @NO]) {
         FixturePage *menu = [NSClassFromString(@"SSMenuOrderController") new];
@@ -757,6 +835,8 @@ int main(int argc, char **argv) {
         IMP originalUptime = method_setImplementation(uptime, (IMP)FixtureUptime);
         if ([Mode isEqual:@"snapshot"]) TestSnapshotRows();
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
+        else if ([Mode isEqual:@"first-frame"]) WuqinFixtureFirstFrame();
+        else if ([Mode isEqual:@"bad-will-abi"]) WuqinFixtureBadWillABI();
         else if ([Mode isEqual:@"alias-follow"]) WuqinFixtureFollow();
         else if ([Mode isEqual:@"alias-resubmit"]) WuqinFixtureResubmit();
         else if ([Mode isEqual:@"icon-follow"]) WuqinFixtureIcons();

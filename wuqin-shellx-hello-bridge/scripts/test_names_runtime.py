@@ -14,7 +14,7 @@ INCLUDE = ROOT / "scripts/names-test-include"
 MODES = (
     "snapshot", "preferences", "springboard", "other", "off-main", "alias-follow",
     "alias-resubmit", "dialog-follow", "icon-follow", "bad-dialog-abi", "bad-item-abi",
-    "bad-list-abi", "bad-menu-abi", "bad-manager-shared-abi",
+    "first-frame", "bad-will-abi", "bad-list-abi", "bad-menu-abi", "bad-manager-shared-abi",
     "bad-manager-sync-abi", "nil-manager", "throw-manager", "late-class",
 )
 
