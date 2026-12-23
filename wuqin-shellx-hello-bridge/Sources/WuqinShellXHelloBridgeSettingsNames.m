@@ -112,10 +112,15 @@ static NSUserDefaults *WuqinShellXSettingsNamesState;
 static NSString * const WuqinShellXSettingsNamesInitial = @"AreaInitialMenuConfig";
 static NSString * const WuqinShellXSettingsNamesAction = @"AreaActionMenuConfig";
 
+// Only the native rename-save path can supply this one-use check.
+typedef BOOL (^WuqinShellXSettingsNamesResubmission)(NSString *scope, NSDictionary *savedRow);
+static char WuqinShellXSettingsNamesResubmissionKey;
+
 // An alias belongs to the Hello value observed when that alias was set.
 // Once superseded it must not revive if Hello later cycles back to the old text.
 // Keep only this bridge's per-row records, never write either native domain.
-static NSDictionary *wuqin_shellxsettingsnames_resolve(NSDictionary *names, NSArray *items, NSString *scope) {
+static NSDictionary *wuqin_shellxsettingsnames_resolve(NSDictionary *names, NSArray *items, NSString *scope,
+                                                       WuqinShellXSettingsNamesResubmission resubmitted) {
     if (![items isKindOfClass:NSArray.class] || !scope || !names.count) return @{};
     if (!WuqinShellXSettingsNamesState)
         WuqinShellXSettingsNamesState = [[NSUserDefaults alloc] initWithSuiteName:@"com.wuqin.shellxhellobridge.aliasanchor"];
@@ -142,7 +147,8 @@ static NSDictionary *wuqin_shellxsettingsnames_resolve(NSDictionary *names, NSAr
             result[rowID] = hello;
             continue;
         }
-        BOOL sameAlias = [alias isEqual:old[@"alias"]];
+        // An explicit resubmission starts a fresh anchor even if the text is identical.
+        BOOL sameAlias = [alias isEqual:old[@"alias"]] && !(resubmitted && resubmitted(scope, match));
         if (sameAlias && old[@"direct"] && !names[slotKey] && old[@"anchor"]) {
             result[rowID] = alias;
             continue;
@@ -166,7 +172,7 @@ NSArray<NSDictionary *> *wuqin_shellxsettingsnames_bars(void) {
     NSMutableArray *bars = [NSMutableArray array];
     for (NSString *key in @[WuqinShellXSettingsNamesInitial, WuqinShellXSettingsNamesAction]) {
         NSArray *items = prefs[key] ?: @[];
-        NSDictionary *titles = wuqin_shellxsettingsnames_resolve(names, items, key);
+        NSDictionary *titles = wuqin_shellxsettingsnames_resolve(names, items, key, nil);
         NSMutableDictionary *bar = [NSMutableDictionary dictionary];
         // Keep the native per-bar override even when it points to a text icon.
         // No second preferences read; the name resolver already rejects duplicates.
@@ -233,7 +239,9 @@ static NSString *wuqin_shellxsettingsnames_scope(id controller) {
 static void wuqin_shellxsettingsnames_dialog(id controller, UIAlertController *alert) {
     BOOL sheet = alert.preferredStyle == UIAlertControllerStyleActionSheet && [alert.title isEqual:@"自定义"];
     BOOL rename = alert.preferredStyle == UIAlertControllerStyleAlert && [alert.title isEqual:@"重命名"];
-    if ((!sheet && !rename) || !wuqin_shellxsettingsnames_scope(controller)) return;
+    if (!sheet && !rename) return;
+    NSString *scope = wuqin_shellxsettingsnames_scope(controller);
+    if (!scope) return;
     NSString *rowID = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"pendingEditItemId"));
     if (![rowID isKindOfClass:NSString.class]) return;
     NSDictionary *names = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
@@ -254,16 +262,31 @@ static void wuqin_shellxsettingsnames_dialog(id controller, UIAlertController *a
             alert.message = [@"当前: " stringByAppendingString:display];
     } else if (alert.textFields.count == 1) {
         UITextField *field = alert.textFields.firstObject;
-        if ([field.text isEqual:native]) field.text = display;
+        if (![field.text isEqual:native]) return;
+        field.text = display;
+        if (!wuqin_shellxsettingsnames_text(match[@"customName"])) return;
+        // 11.3 confirms by replacing the row with a mutable copy, setting
+        // customName, then saving. Re-entering the same alias makes an equal
+        // but distinct row. A reorder keeps the row; an icon edit changes it.
+        // The native callback still owns the input even after UIKit dismissal.
+        __weak UITextField *input = field;
+        WuqinShellXSettingsNamesResubmission check = ^BOOL(NSString *savedScope, NSDictionary *savedRow) {
+            return [scope isEqual:savedScope] && savedRow != match &&
+                [savedRow isEqualToDictionary:match] && [input.text isEqual:native];
+        };
+        objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesResubmissionKey, check, OBJC_ASSOCIATION_COPY_NONATOMIC);
     }
 }
 
 static void (*WuqinShellXSettingsNamesPresent)(id, SEL, UIViewController *, BOOL, void (^)(void));
 static void wuqin_shellxsettingsnames_present(id self, SEL cmd, UIViewController *view, BOOL animated,
                                                void (^completion)(void)) {
-    if ([NSThread isMainThread] && object_getClass(self) == WuqinShellXSettingsNamesMenuClass &&
-        [view isKindOfClass:UIAlertController.class])
-        wuqin_shellxsettingsnames_dialog(self, (UIAlertController *)view);
+    if ([NSThread isMainThread] && object_getClass(self) == WuqinShellXSettingsNamesMenuClass) {
+        // A new presentation supersedes any cancelled prompt on this page.
+        objc_setAssociatedObject(self, &WuqinShellXSettingsNamesResubmissionKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        if ([view isKindOfClass:UIAlertController.class])
+            wuqin_shellxsettingsnames_dialog(self, (UIAlertController *)view);
+    }
     WuqinShellXSettingsNamesPresent(self, cmd, view, animated, completion);
 }
 
@@ -274,7 +297,7 @@ static void wuqin_shellxsettingsnames_applyMenuNames(UIViewController *controlle
     if (!scope) return;
     NSArray *items = ((id (*)(id, SEL))objc_msgSend)(controller, NSSelectorFromString(@"items"));
     NSDictionary *previous = objc_getAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey);
-    names = wuqin_shellxsettingsnames_resolve(names, items, scope);
+    names = wuqin_shellxsettingsnames_resolve(names, items, scope, nil);
     objc_setAssociatedObject(controller, &WuqinShellXSettingsNamesPageNamesKey,
                              names, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UITableView *table = ((id (*)(id, SEL))objc_msgSend)(controller, @selector(tableView));
@@ -290,12 +313,14 @@ static void (*WuqinShellXSettingsNamesSave)(id, SEL);
 static void wuqin_shellxsettingsnames_save(id self, SEL cmd) {
     WuqinShellXSettingsNamesSave(self, cmd);
     if (![NSThread isMainThread] || object_getClass(self) != WuqinShellXSettingsNamesMenuClass) return;
+    WuqinShellXSettingsNamesResubmission check = objc_getAssociatedObject(self, &WuqinShellXSettingsNamesResubmissionKey);
+    if (check) objc_setAssociatedObject(self, &WuqinShellXSettingsNamesResubmissionKey, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
     NSString *scope = wuqin_shellxsettingsnames_scope(self);
     NSDictionary *names = nil;
     if (!scope || !wuqin_shellxsettingsnames_read(&names)) return;
     NSArray *items = ((id (*)(id, SEL))objc_msgSend)(self, NSSelectorFromString(@"items"));
     objc_setAssociatedObject(self, &WuqinShellXSettingsNamesPageNamesKey,
-        wuqin_shellxsettingsnames_resolve(names, items, scope), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        wuqin_shellxsettingsnames_resolve(names, items, scope, check), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void wuqin_shellxsettingsnames_refreshVisiblePagesWithNames(NSDictionary *names) {

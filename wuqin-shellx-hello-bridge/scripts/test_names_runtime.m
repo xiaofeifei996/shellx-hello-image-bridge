@@ -533,8 +533,8 @@ static void WuqinFixtureFollow(void) {
     for (NSUInteger i=1; i<=4; i++) {
         NSString *row = [@"plugin_" stringByAppendingString:Hello(i)];
         NSArray *items = @[@{@"id":row, @"customName":@"本地"}];
-        NSDictionary *before = wuqin_shellxsettingsnames_resolve(@{Hello(i):@"A"},items,@"fixture");
-        NSDictionary *after = wuqin_shellxsettingsnames_resolve(@{Hello(i):@"B"},items,@"fixture");
+        NSDictionary *before = wuqin_shellxsettingsnames_resolve(@{Hello(i):@"A"},items,@"fixture",nil);
+        NSDictionary *after = wuqin_shellxsettingsnames_resolve(@{Hello(i):@"B"},items,@"fixture",nil);
         Check([before[row] isEqual:@"本地"] && [after[row] isEqual:@"B"], "same rule for each full action ID");
     }
 }
@@ -571,6 +571,86 @@ static void WuqinFixtureDialogs(FixturePage *page, NSString *native, NSString *e
     Check(completed == 2 && EventCount(@"original-animated") == animations + 2, "forward each presentation once");
     Check(page.items == items && Opens == reads && EventCount(@"original-save") == saves,
           "present/cancel has no preference IO or item replacement");
+}
+
+// Mirror SHELLX 11.3, including a mutable copy even when the alias is unchanged.
+static UITextField *WuqinFixtureTypeOldName(FixturePage *page) {
+    UIAlertController *prompt = [UIAlertController new];
+    prompt.title = @"重命名"; prompt.preferredStyle = UIAlertControllerStyleAlert;
+    UITextField *input = [UITextField new]; input.text = page.items[0][@"customName"];
+    prompt.textFields = @[input];
+    [page presentViewController:prompt animated:YES completion:nil];
+    Check([input.text isEqual:@"中英互译"], "retired alias does not leak into prefill");
+    input.text = @"翻译";
+    return input;
+}
+
+static NSString *WuqinFixtureCellTitle(FixturePage *page, NSUInteger index) {
+    return [page tableView:page.tableView cellForRowAtIndexPath:[NSIndexPath indexPathWithIndex:index]].textLabel.text;
+}
+
+static void WuqinFixtureResubmit(void) {
+    Host = @"com.apple.Preferences"; InstallNames();
+    Write(@[Row(4, @"旧快照")]);
+    NSString *four = [@"plugin_" stringByAppendingString:Hello(4)];
+    NSString *other = [@"plugin_" stringByAppendingString:Hello(2)];
+    NSDictionary *a = @{@"wantSnapperAction4":@"中英互译", @"wantSnapperAction2":@"原动作"};
+    NSDictionary *b = @{@"wantSnapperAction4":@"高情商回话", @"wantSnapperAction2":@"其他动作"};
+    for (NSNumber *action in @[@YES, @NO]) {
+        [WuqinShellXSettingsNamesState removePersistentDomainForName:TestSuite];
+        FixturePage *menu = [NSClassFromString(@"SSMenuOrderController") new];
+        menu.isActionMenu = action.boolValue;
+        menu.pendingEditItemId = four;
+        WuqinFixturePlist(Slots, a);
+        menu.items = @[@{@"id":four, @"customName":@"翻译"}, @{@"id":other, @"customName":@"翻译"}];
+        [menu saveConfig]; Appear(menu);
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"翻译"], "first alias works");
+        WuqinFixturePlist(Menus, @{@"AreaActionMenuConfig":menu.items, @"AreaInitialMenuConfig":menu.items});
+        (void)wuqin_shellxsettingsnames_bars();
+        WuqinFixturePlist(Slots, b); Appear(menu);
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"高情商回话"], "intermediate Hello action wins");
+        (void)wuqin_shellxsettingsnames_bars();
+        WuqinFixturePlist(Slots, a); Appear(menu);
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"中英互译"], "returning does not auto-restore alias");
+
+        UITextField *cancelled = WuqinFixtureTypeOldName(menu);
+        menu.presentedViewController = nil;
+        menu.items = @[menu.items[1], menu.items[0]]; [menu saveConfig];
+        Check([cancelled.text isEqual:@"翻译"] && [WuqinFixtureCellTitle(menu,1) isEqual:@"中英互译"],
+              "cancel followed by reorder cannot re-enable alias");
+        menu.items = @[menu.items[1], menu.items[0]];
+        cancelled = WuqinFixtureTypeOldName(menu);
+        menu.presentedViewController = nil;
+        NSMutableDictionary *icon = [menu.items[0] mutableCopy]; icon[@"customSFSymbol"] = @"globe";
+        menu.items = @[icon, menu.items[1]]; [menu saveConfig];
+        Check([cancelled.text isEqual:@"翻译"] && [WuqinFixtureCellTitle(menu,0) isEqual:@"中英互译"],
+              "cancel followed by icon edit does not count, even with live field");
+        menu.items = @[[icon mutableCopy], menu.items[1]]; [menu saveConfig];
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"中英互译"], "no leftover edit on subsequent equal copy");
+
+        UITextField *input = WuqinFixtureTypeOldName(menu);
+        if (action.boolValue) menu.presentedViewController = nil;
+        NSMutableDictionary *copy = [menu.items[0] mutableCopy]; copy[@"customName"] = input.text;
+        Check(copy != menu.items[0] && [copy isEqual:menu.items[0]], "identical row value but new native object");
+        menu.items = @[copy, menu.items[1]];
+        NSUInteger saves = EventCount(@"original-save"); [menu saveConfig];
+        Check(EventCount(@"original-save") == saves + 1 && [input.text isEqual:@"翻译"], "confirm uses one native save");
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"翻译"], "same alias re-enabled immediately on confirmation");
+        Check([WuqinFixtureCellTitle(menu,1) isEqual:@"原动作"], "same alias on a different ID remains retired");
+        menu.presentedViewController = nil; Appear(menu);
+        WuqinFixtureDialogs(menu, @"翻译", @"翻译");
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"翻译"], "confirmed alias persists on re-entry");
+        WuqinFixturePlist(Menus, @{@"AreaActionMenuConfig":menu.items, @"AreaInitialMenuConfig":menu.items});
+        NSArray *bars = wuqin_shellxsettingsnames_bars(); NSUInteger which = action.boolValue ? 1 : 0;
+        Check([bars[which][four][@"title"] isEqual:@"翻译"] && [bars[1-which][four][@"title"] isEqual:@"中英互译"],
+              "same-ID alias reappears only on edited screenshot bar");
+        Check([menu.items[0][@"customSFSymbol"] isEqual:@"globe"], "native symbol survives re-submission");
+        WuqinFixturePlist(Slots, b); Appear(menu);
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"高情商回话"], "next Hello change wins again");
+        copy = [menu.items[0] mutableCopy]; copy[@"customName"] = @"哈哈";
+        menu.items = @[copy, menu.items[1]]; [menu saveConfig];
+        Check([WuqinFixtureCellTitle(menu,0) isEqual:@"哈哈"], "different alias still works normally");
+    }
 }
 
 static void WuqinFixtureDialogFollow(void) {
@@ -678,6 +758,7 @@ int main(int argc, char **argv) {
         if ([Mode isEqual:@"snapshot"]) TestSnapshotRows();
         else if ([Mode isEqual:@"preferences"]) TestListOrderingAndNil();
         else if ([Mode isEqual:@"alias-follow"]) WuqinFixtureFollow();
+        else if ([Mode isEqual:@"alias-resubmit"]) WuqinFixtureResubmit();
         else if ([Mode isEqual:@"icon-follow"]) WuqinFixtureIcons();
         else if ([Mode isEqual:@"dialog-follow"]) WuqinFixtureDialogFollow();
         else if ([Mode isEqual:@"bad-dialog-abi"] || [Mode isEqual:@"bad-item-abi"]) WuqinFixtureDialogABI();
