@@ -434,7 +434,7 @@ static void WuqinFixturePlist(NSString *path, NSDictionary *dict) {
     Check([bytes writeToFile:path atomically:YES], "fixture plist is available");
 }
 static UIImage *WuqinFixtureMask(int index) {
-    CGContextRef ctx = CGBitmapContextCreate(NULL, 16, 16, 8, 16, NULL, kCGImageAlphaOnly);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, 16, 16, 8, 16, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
     Check(ctx != NULL, "fixture alpha context created");
     uint8_t *a = CGBitmapContextGetData(ctx);
     memset(a, index < 0 ? 255 : 0, 256);

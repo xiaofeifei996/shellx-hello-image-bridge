@@ -151,7 +151,7 @@ static void wuqin_menurefresh_textIcon(id button) {
     size_t width = CGImageGetWidth(bitmap);
     if (width < 16 || width > 512 || width != CGImageGetHeight(bitmap)) return;
     uint8_t alpha[256] = {0};
-    CGContextRef ctx = CGBitmapContextCreate(alpha, 16, 16, 8, 16, NULL, kCGImageAlphaOnly);
+    CGContextRef ctx = CGBitmapContextCreate(alpha, 16, 16, 8, 16, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
     if (!ctx) return;
     CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
     CGContextDrawImage(ctx, CGRectMake(0, 0, 16, 16), bitmap);
