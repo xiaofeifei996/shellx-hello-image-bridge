@@ -83,10 +83,22 @@ static void WuqinStartupAfter(dispatch_time_t when, dispatch_queue_t queue, disp
     [WuqinStartupQueue addObject:@{@"at": @((double)when / NSEC_PER_SEC), @"block": [block copy]}];
     WuqinStartupEnqueued++;
 }
+// Use the same virtual clock as dispatch_time in this translation unit only.
+// A concrete processInfo object may override the method on NSProcessInfo.
+@interface WuqinStartupClock : NSObject
++ (instancetype)processInfo;
+- (NSTimeInterval)systemUptime;
+@end
+@implementation WuqinStartupClock
++ (instancetype)processInfo { return [self new]; }
+- (NSTimeInterval)systemUptime { return WuqinStartupNow; }
+@end
+#define NSProcessInfo WuqinStartupClock
 #define NSClassFromString WuqinStartupResolve
 #define dispatch_time WuqinStartupTime
 #define dispatch_after WuqinStartupAfter
 #include "../Sources/WuqinShellXHelloBridge.m"
+#undef NSProcessInfo
 #undef NSClassFromString
 #undef dispatch_time
 #undef dispatch_after
@@ -106,7 +118,6 @@ BOOL wuqin_shellxhellobridge_installSettingsNames(void) {
 }
 uint32_t notify_post(const char *name) { (void)name; WuqinStartupNotifies++; return NOTIFY_STATUS_OK; }
 static NSString *WuqinStartupBundle(id self, SEL cmd) { (void)self; (void)cmd; return WuqinStartupHost; }
-static NSTimeInterval WuqinStartupUptime(id self, SEL cmd) { (void)self; (void)cmd; return WuqinStartupNow; }
 
 @interface WuqinStartupBuiltin : NSObject
 - (NSString *)pluginIdentifier;
@@ -170,7 +181,6 @@ int main(int argc, char **argv) {
             [WuqinStartupItems addObject:[WuqinShellXHelloBridgeLauncherPlugin new]];
         } else WuqinStartupCheck([mode isEqual:@"immediate"], "known test mode");
         method_setImplementation(class_getInstanceMethod(NSBundle.class, @selector(bundleIdentifier)), (IMP)WuqinStartupBundle);
-        method_setImplementation(class_getInstanceMethod(NSProcessInfo.class, @selector(systemUptime)), (IMP)WuqinStartupUptime);
         wuqin_shellxhellobridge_initialize();
         WuqinStartupCheck(WuqinStartupEnqueued == (attempts ? 1u : 0u), "constructor does not pre-enqueue five callbacks");
         const double times[] = {0, 2, 5, 12, 30};
@@ -179,6 +189,9 @@ int main(int argc, char **argv) {
             NSDictionary *item = WuqinStartupQueue.firstObject;
             [WuqinStartupQueue removeObjectAtIndex:0];
             WuqinStartupNow = [item[@"at"] doubleValue];
+            if (WuqinStartupNow != times[WuqinStartupPumped])
+                fprintf(stderr, "mode=%s attempt=%u expected=%.9f actual=%.9f\n", mode.UTF8String,
+                        WuqinStartupPumped + 1, times[WuqinStartupPumped], WuqinStartupNow);
             WuqinStartupCheck(WuqinStartupNow == times[WuqinStartupPumped], "preserve absolute deadlines");
             WuqinStartupPumped++;
             dispatch_block_t block = item[@"block"]; block();
