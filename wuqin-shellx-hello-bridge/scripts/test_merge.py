@@ -48,7 +48,8 @@ check(SRC.count('notify_post(') == 1, 'exactly one notification post site')
 check('WuqinShellXHelloBridgeLauncherPending ||' in SRC, 'pending guard')
 check('dispatch_after(' in SRC and '(int64_t)(0.0 * NSEC_PER_SEC)' in SRC, '0ms async handoff')
 check('not a UI result' in SRC, 'notification success is not UI success')
-check('const NSTimeInterval delays[] = {0, 2, 5, 12, 30};' in SRC, 'finite startup retries')
+check('deadlines[] = {0, 2, 5, 12, 30};' in (ROOT / 'Sources/WuqinShellXHelloBridgeStartup.h').read_text() and
+      'wuqin_shellxhellobridge_startupNext(' in SRC, 'finite success-stopping startup retries')
 check(SRC.count('__attribute__((constructor))') == 1, 'one dylib constructor')
 
 # One package, one dylib, bounded SpringBoard + Settings injection, no skill-derived naming.
@@ -70,13 +71,13 @@ check(filter_plist == {'Filter': {'Bundles': ['com.apple.springboard', 'com.appl
 check('com.wuqin.shellxhellobridge' in README, 'documentation uses wuqin package')
 check('com.axs.shellxhellolauncher.open' in README, 'document the legacy runtime ID')
 # The URL adapter must share, not clone, the existing screenshot requester.
-check('wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);' in SRC, 'URL and menu share requester')
-check('wuqin_shellxhellobridge_installSettingsCommand();' in SRC and
-      SRC.index('wuqin_shellxhellobridge_installSettingsCommand();') <
+check('wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI)' in SRC, 'URL and menu share requester')
+check('wuqin_shellxhellobridge_installSettingsCommand()' in SRC and
+      SRC.index('wuqin_shellxhellobridge_installSettingsCommand()') <
       SRC.index('if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;'),
       'Preferences installs settings extension before host guard')
 # Name refresh is scoped to SHELLX menu reconstruction in SpringBoard.
-check('wuqin_shellxhellobridge_installPluginNameRefresh();' in SRC, 'install SpringBoard menu-name refresh')
+check('wuqin_shellxhellobridge_installPluginNameRefresh()' in SRC, 'install SpringBoard menu-name refresh')
 check('SSAreaCaptureWindow' in MENU_REFRESH and 'reloadPluginsUI' in MENU_REFRESH,
       'hook native SHELLX plugin-menu rebuild')
 check('syncPluginsToSettings' in MENU_REFRESH, 'refresh SHELLX cached plugin metadata')

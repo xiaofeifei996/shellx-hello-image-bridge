@@ -40,7 +40,7 @@ check("OriginalShowURLSchemes)(self, command)" in ADAPTER,
 settings_start = SOURCE.index("static void wuqin_shellxhellobridge_registerAll(void)")
 settings_body = SOURCE[settings_start:SOURCE.index("__attribute__((constructor))", settings_start)]
 guard = 'if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;'
-check(settings_body.index("wuqin_shellxhellobridge_installSettingsCommand();") <
+check(settings_body.index("wuqin_shellxhellobridge_installSettingsCommand()") <
       settings_body.index(guard) <
       settings_body.index("wuqin_shellxhellobridge_installURLRouting(") <
       settings_body.index('NSClassFromString(@"SHELLXPluginManager")'),

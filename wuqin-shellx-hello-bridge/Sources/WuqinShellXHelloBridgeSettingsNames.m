@@ -498,7 +498,8 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
             MSHookMessageEx(cls, appear, (IMP)wuqin_shellxsettingsnames_listAppear, (IMP *)&WuqinShellXSettingsNamesListAppear);
         }
     }
-    if (!WuqinShellXSettingsNamesMenuAppear) {
+    if (!WuqinShellXSettingsNamesMenuAppear || !WuqinShellXSettingsNamesSave ||
+        !WuqinShellXSettingsNamesMenuCell) {
         Class cls = NSClassFromString(@"SSMenuOrderController");
         SEL cell = @selector(tableView:cellForRowAtIndexPath:);
         SEL save = NSSelectorFromString(@"saveConfig");
@@ -515,7 +516,7 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
                 MSHookMessageEx(cls, save, (IMP)wuqin_shellxsettingsnames_save, (IMP *)&WuqinShellXSettingsNamesSave);
             if (!WuqinShellXSettingsNamesMenuCell)
                 MSHookMessageEx(cls, cell, (IMP)wuqin_shellxsettingsnames_cell, (IMP *)&WuqinShellXSettingsNamesMenuCell);
-            if (WuqinShellXSettingsNamesMenuCell)
+            if (WuqinShellXSettingsNamesMenuCell && !WuqinShellXSettingsNamesMenuAppear)
                 MSHookMessageEx(cls, appear, (IMP)wuqin_shellxsettingsnames_menuAppear, (IMP *)&WuqinShellXSettingsNamesMenuAppear);
             // Keep did-appear fallback if the optional earlier callback is incompatible.
             SEL will = @selector(viewWillAppear:);
@@ -532,7 +533,8 @@ static BOOL wuqin_shellxsettingsnames_tryInstall(void) {
                 MSHookMessageEx(cls, present, (IMP)wuqin_shellxsettingsnames_present, (IMP *)&WuqinShellXSettingsNamesPresent);
         }
     }
-    return WuqinShellXSettingsNamesListAppear && WuqinShellXSettingsNamesMenuAppear;
+    return WuqinShellXSettingsNamesListAppear && WuqinShellXSettingsNamesMenuAppear &&
+        WuqinShellXSettingsNamesSave && WuqinShellXSettingsNamesMenuCell;
 }
 
 static void wuqin_shellxsettingsnames_registerCompletion(void) {
@@ -545,8 +547,8 @@ static void wuqin_shellxsettingsnames_registerCompletion(void) {
         }) == NOTIFY_STATUS_OK;
 }
 
-void wuqin_shellxhellobridge_installSettingsNames(void) {
-    if (![NSThread isMainThread] || ![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Preferences"]) return;
+BOOL wuqin_shellxhellobridge_installSettingsNames(void) {
+    if (![NSThread isMainThread] || ![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Preferences"]) return NO;
     wuqin_shellxsettingsnames_registerCompletion();
     static id foregroundObserver;
     if (!foregroundObserver)
@@ -565,7 +567,9 @@ void wuqin_shellxhellobridge_installSettingsNames(void) {
                     break;
                 }
             }];
-    if (wuqin_shellxsettingsnames_tryInstall()) {
+    BOOL ready = wuqin_shellxsettingsnames_tryInstall() &&
+        WuqinShellXSettingsNamesCompletionRegistered && foregroundObserver && activeObserver;
+    if (ready) {
         if (WuqinShellXSettingsNamesBundleObserver) {
             [[NSNotificationCenter defaultCenter] removeObserver:WuqinShellXSettingsNamesBundleObserver];
             WuqinShellXSettingsNamesBundleObserver = nil;
@@ -577,4 +581,5 @@ void wuqin_shellxhellobridge_installSettingsNames(void) {
             wuqin_shellxhellobridge_installSettingsNames();
         }];
     }
+    return ready;
 }

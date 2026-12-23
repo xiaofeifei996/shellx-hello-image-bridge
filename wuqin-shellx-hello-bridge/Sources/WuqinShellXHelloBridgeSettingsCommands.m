@@ -178,8 +178,8 @@ static void wuqin_shellxhellobridge_tryInstallSettingsHooks(void) {
     }
 }
 
-void wuqin_shellxhellobridge_installSettingsCommand(void) {
-    if (!wuqin_shellxhellobridge_isPreferencesHost()) return;
+BOOL wuqin_shellxhellobridge_installSettingsCommand(void) {
+    if (!wuqin_shellxhellobridge_isPreferencesHost()) return NO;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         WuqinShellXHelloBridgeBundleObserver =
@@ -192,4 +192,5 @@ void wuqin_shellxhellobridge_installSettingsCommand(void) {
             }];
     });
     wuqin_shellxhellobridge_tryInstallSettingsHooks();
+    return WuqinShellXHelloBridgeShowHookInstalled && WuqinShellXHelloBridgeAddActionHookInstalled;
 }

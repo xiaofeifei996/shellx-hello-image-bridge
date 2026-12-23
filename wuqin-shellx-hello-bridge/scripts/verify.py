@@ -52,7 +52,7 @@ def source():
     require('UIAlertActionStyleCancel' in settings and 'OriginalAddAction(alert, command, helloAction)' in settings,
             'Hello action must be inserted before the native cancel action')
     registration = text.split('static void wuqin_shellxhellobridge_registerAll(void)', 1)[1]
-    require(registration.index('wuqin_shellxhellobridge_installSettingsCommand();') <
+    require(registration.index('wuqin_shellxhellobridge_installSettingsCommand()') <
             registration.index('isEqualToString:@"com.apple.springboard"') <
             registration.index('wuqin_shellxhellobridge_installURLRouting('),
             'Preferences must return before SpringBoard routing and plugin registration')

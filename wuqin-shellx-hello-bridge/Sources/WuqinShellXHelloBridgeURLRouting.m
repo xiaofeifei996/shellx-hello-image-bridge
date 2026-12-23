@@ -75,10 +75,10 @@ static char wuqin_shellxhellobridge_URLSignature(Class cls, SEL selector,
     return kind;
 }
 
-void wuqin_shellxhellobridge_installURLRouting(void (*request)(void)) {
-    if (!request) return;
+BOOL wuqin_shellxhellobridge_installURLRouting(void (*request)(void)) {
+    if (!request) return NO;
     Class cls = NSClassFromString(@"SpringBoard");
-    if (!cls) return;
+    if (!cls) return NO;
     WuqinShellXHelloBridgeURLRequest = request;
     // Each selector has its own saved IMP, signature guard and once-only flag.
     // Supporting BOOL and void avoids assuming an ABI from a selector name.
@@ -94,7 +94,8 @@ void wuqin_shellxhellobridge_installURLRouting(void (*request)(void)) {
                 (IMP)wuqin_shellxhellobridge_URLPublicVoid,
                 (IMP *)&WuqinShellXHelloBridgeURLPublicVoidOriginal);
         }
-        if (kind) WuqinShellXHelloBridgeURLPublicInstalled = YES;
+        if (kind) WuqinShellXHelloBridgeURLPublicInstalled =
+            WuqinShellXHelloBridgeURLPublicBoolOriginal || WuqinShellXHelloBridgeURLPublicVoidOriginal;
     }
     SEL singleSelector = NSSelectorFromString(@"applicationOpenURL:");
     if (!WuqinShellXHelloBridgeURLSingleInstalled) {
@@ -108,6 +109,8 @@ void wuqin_shellxhellobridge_installURLRouting(void (*request)(void)) {
                 (IMP)wuqin_shellxhellobridge_URLSingleVoid,
                 (IMP *)&WuqinShellXHelloBridgeURLSingleVoidOriginal);
         }
-        if (kind) WuqinShellXHelloBridgeURLSingleInstalled = YES;
+        if (kind) WuqinShellXHelloBridgeURLSingleInstalled =
+            WuqinShellXHelloBridgeURLSingleBoolOriginal || WuqinShellXHelloBridgeURLSingleVoidOriginal;
     }
+    return WuqinShellXHelloBridgeURLPublicInstalled && WuqinShellXHelloBridgeURLSingleInstalled;
 }

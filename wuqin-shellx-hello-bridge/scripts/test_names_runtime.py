@@ -16,6 +16,7 @@ MODES = (
     "alias-resubmit", "dialog-follow", "icon-follow", "bad-dialog-abi", "bad-item-abi",
     "first-frame", "bad-will-abi", "bad-list-abi", "bad-menu-abi", "bad-manager-shared-abi",
     "bad-manager-sync-abi", "nil-manager", "throw-manager", "late-class",
+    "names-readiness", "menu-readiness",
 )
 
 if sys.platform != "darwin":

@@ -32,11 +32,20 @@ The workflow pins the RootHide Theos revision and SDK source checkout. CI builds
 python3 scripts/verify.py --source-only
 python3 scripts/test_merge.py
 python3 scripts/test_settings_command.py
+python3 scripts/test_startup_runtime.py  # C everywhere; Objective-C fixture on macOS
 python3 scripts/test_names_runtime.py  # macOS Foundation host fixture
 python3 scripts/test_url_match.py
 ```
 
 The source regression is static inspection, not Objective-C compilation or runtime/UI testing. Version 1.0.0-7 was the last delivered build before this revision. The Settings-list extension targets 1.0.0-8; a completed CI run and its artifact provide the build result, never this source statement. Neither source checks nor host fixtures establish Settings injection or device UI behavior.
+
+## Startup stop-on-success regression
+
+`python3 scripts/test_startup_runtime.py` executes the exact production C scheduler on any host. It exhausts every subset of the nine module bits for both hosts, checks the five absolute deadlines, delayed queues, zero/one queued successor, and immediate stop after readiness. On macOS it additionally compiles the production registration entry and constructor with a virtual clock/queue and mock dependencies in 18 isolated modes. These cover immediate success, per-slot authorization/rejection, existing authorized/unauthorized/foreign same-ID objects, late native/manager/launcher/modules, bounded failure, host filtering, no screenshot request, and untouched built-in `translate`. Existing valid native instances must be retained without reconstruction or duplicate registration. Stubbed module readiness here does not validate the modules themselves.
+
+The actual SettingsNames/MenuRefresh adapters additionally have `names-readiness` and `menu-readiness` modes in the names host fixture. They simulate a rejected save/button hook and failed notification registration, verify late lookup/button installation, keep the bundle observer until all required parts succeed, then ensure completed hooks are not stacked. Optional earlier-display/presentation hooks keep their original fallback rules. All Objective-C modes require macOS; a Linux C pass is not a substitute for running them, compiling iOS binaries, or measuring device UI/power. CI output is saved as `evidence/host-startup-runtime.txt`; changing the workflow locally does not execute CI.
+
+Manual startup checks still needed: after a fresh host process starts with all dependencies available, verify one registration per image slot/launcher and that all hooks work. With delayed Preferences bundle loading and a temporarily unavailable/unauthorized slot, verify unaffected slots keep working, the missing slot can complete at a remaining attempt, and failure ends by the fifth absolute attempt. Check both bars, aliases, custom icons, built-in translation, URL forwarding, and native image processing. This does not change or bypass authorization, and is not a request to install, respring, or change device settings automatically.
 
 ## Settings host regression scope
 

@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern void wuqin_shellxhellobridge_installURLRouting(void (*request)(void));
+extern BOOL wuqin_shellxhellobridge_installURLRouting(void (*request)(void));
 static unsigned WuqinURLTestPassed, WuqinURLTestHooks, WuqinURLTestRequests;
 static unsigned WuqinURLTestSingle, WuqinURLTestPublic;
 static BOOL WuqinURLTestSingleVoid, WuqinURLTestPublicVoid, WuqinURLTestNested;

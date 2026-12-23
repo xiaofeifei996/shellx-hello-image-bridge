@@ -25,6 +25,8 @@ static NSMutableDictionary<NSNumber *, NSDictionary *> *Observers;
 static double Clock;
 static int NextToken;
 static BOOL NilPath, NilManager, ThrowManager, NilCell;
+static NSString *WuqinFixtureFailNextHook;
+static unsigned WuqinFixtureRejectedHooks, WuqinFixtureNotifyFailures;
 static id NativeManager;
 static NSTimeInterval FixtureUptime(id receiver, SEL command) {
     (void)receiver; (void)command; return Clock;
@@ -75,6 +77,7 @@ uint32_t notify_register_dispatch(const char *name, int *token, dispatch_queue_t
                                   void (^handler)(int)) {
     NSString *key = [NSString stringWithUTF8String:name];
     Check(queue == dispatch_get_main_queue(), "notify handler registered on main queue");
+    if (WuqinFixtureNotifyFailures) { WuqinFixtureNotifyFailures--; return 1; }
     *token = ++NextToken;
     Observers[@(*token)] = @{@"name": key, @"handler": [handler copy]};
     Event([@"register:" stringByAppendingString:key]);
@@ -108,6 +111,11 @@ static int FixtureOpen(const char *path, int flags, ...) {
     return open(path, flags);
 }
 void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
+    if ([NSStringFromSelector(selector) isEqual:WuqinFixtureFailNextHook]) {
+        WuqinFixtureFailNextHook = nil; WuqinFixtureRejectedHooks++;
+        if (original) *original = NULL;
+        return;
+    }
     Method method = class_getInstanceMethod(cls, selector);
     Check(method != NULL, "hook targets an existing runtime method");
     // Realistic substrate mock: do not mutate an inherited base method.
@@ -779,6 +787,45 @@ static void WuqinFixtureDialogFollow(void) {
     }
 }
 
+static void WuqinFixtureInstallReadiness(BOOL names) {
+    if (names) {
+        Host = @"com.apple.Preferences";
+        RegisterPage("SSPluginsListController", NO); RegisterPage("SSMenuOrderController", NO);
+        WuqinFixtureFailNextHook = @"saveConfig"; WuqinFixtureNotifyFailures = 2;
+        Check(!wuqin_shellxhellobridge_installSettingsNames(), "missing save hook is not name readiness");
+        Check(!WuqinShellXSettingsNamesSave && WuqinShellXSettingsNamesMenuAppear &&
+              WuqinShellXSettingsNamesBundleObserver, "keep working hooks and observer on partial name install");
+        unsigned hooks = HookCalls;
+        Check(!wuqin_shellxhellobridge_installSettingsNames(), "completion-notify failure remains pending after hook repair");
+        Check(HookCalls == hooks + 1 && WuqinShellXSettingsNamesSave &&
+              WuqinShellXSettingsNamesBundleObserver, "repair only save hook without stacking appear hooks");
+        hooks = HookCalls;
+        Check(wuqin_shellxhellobridge_installSettingsNames(), "all required name hooks and notification are ready");
+        Check(!WuqinShellXSettingsNamesBundleObserver, "remove name loading observer only after full readiness");
+        Check(wuqin_shellxhellobridge_installSettingsNames() && HookCalls == hooks,
+              "fully ready names do not stack hooks");
+    } else {
+        Host = @"com.apple.springboard"; RegisterManager(); WuqinFixtureNotifyFailures = 3;
+        Check(!wuqin_shellxhellobridge_installPluginNameRefresh(), "reload alone is not complete menu readiness");
+        Check(HookCalls == 1 && WuqinMenuRefreshBundleObserver, "wait for late lookup and button classes");
+        Class area = NSClassFromString(@"SSAreaCaptureWindow");
+        class_addMethod(area, NSSelectorFromString(@"pluginForId:"), (IMP)FixtureLookup, "@@:@");
+        objc_registerClassPair(objc_allocateClassPair(UIControl.class, "SSSquareButton", 0));
+        objc_registerClassPair(objc_allocateClassPair(UIControl.class, "SSMenuIconTextButton", 0));
+        WuqinFixtureFailNextHook = @"addTarget:action:forControlEvents:";
+        Check(!wuqin_shellxhellobridge_installPluginNameRefresh(), "one rejected button hook keeps menu pending");
+        Check(HookCalls == 2 && WuqinMenuRefreshBundleObserver, "preserve reload and accepted button hook");
+        Check(!wuqin_shellxhellobridge_installPluginNameRefresh(), "notification failure keeps repaired menu pending");
+        Check(HookCalls == 4 && WuqinMenuRefreshBundleObserver, "repair missing button and lookup once");
+        Check(wuqin_shellxhellobridge_installPluginNameRefresh(), "menu ready after all hooks and notification succeed");
+        Check(!WuqinMenuRefreshBundleObserver, "remove menu observer only after full readiness");
+        Check(wuqin_shellxhellobridge_installPluginNameRefresh() && HookCalls == 4,
+              "fully ready menu does not stack hooks");
+    }
+    Check(WuqinFixtureRejectedHooks == 1 && WuqinFixtureNotifyFailures == 0,
+          "transient failure paths actually exercised");
+}
+
 static void TestSpringBoard(void) {
     Host = @"com.apple.springboard"; RegisterManager();
     wuqin_shellxhellobridge_installPluginNameRefresh();
@@ -842,6 +889,8 @@ int main(int argc, char **argv) {
         else if ([Mode isEqual:@"icon-follow"]) WuqinFixtureIcons();
         else if ([Mode isEqual:@"dialog-follow"]) WuqinFixtureDialogFollow();
         else if ([Mode isEqual:@"bad-dialog-abi"] || [Mode isEqual:@"bad-item-abi"]) WuqinFixtureDialogABI();
+        else if ([Mode isEqual:@"names-readiness"]) WuqinFixtureInstallReadiness(YES);
+        else if ([Mode isEqual:@"menu-readiness"]) WuqinFixtureInstallReadiness(NO);
         else if ([Mode isEqual:@"springboard"]) TestSpringBoard();
         else if ([Mode isEqual:@"other"]) TestPreferencesHostGuard();
         else if ([Mode isEqual:@"off-main"]) TestOffMain();

@@ -249,7 +249,8 @@ static void wuqin_menurefresh_registerMetadataRequests(void) {
 
 static BOOL wuqin_menurefresh_tryInstall(void) {
     if (!wuqin_menurefresh_isSpringBoard()) return NO;
-    if (WuqinMenuRefreshHookInstalled) return YES;
+    if (WuqinMenuRefreshHookInstalled && WuqinMenuRefreshLookup &&
+        WuqinMenuRefreshSquare && WuqinMenuRefreshIcon) return YES;
     Class cls = NSClassFromString(@"SSAreaCaptureWindow");
     SEL selector = NSSelectorFromString(@"reloadPluginsUI");
     Method method = cls ? class_getInstanceMethod(cls, selector) : NULL;
@@ -263,16 +264,26 @@ static BOOL wuqin_menurefresh_tryInstall(void) {
         if (WuqinMenuRefreshSquare && WuqinMenuRefreshIcon)
             MSHookMessageEx(cls, lookup, (IMP)wuqin_menurefresh_lookup, (IMP *)&WuqinMenuRefreshLookup);
     }
-    MSHookMessageEx(cls, selector, (IMP)wuqin_menurefresh_reloadPluginsUI,
-                    (IMP *)&WuqinOriginalReloadPluginsUI);
-    WuqinMenuRefreshHookInstalled = WuqinOriginalReloadPluginsUI != NULL;
-    return WuqinMenuRefreshHookInstalled;
+    if (!WuqinMenuRefreshHookInstalled) {
+        MSHookMessageEx(cls, selector, (IMP)wuqin_menurefresh_reloadPluginsUI,
+                        (IMP *)&WuqinOriginalReloadPluginsUI);
+        WuqinMenuRefreshHookInstalled = WuqinOriginalReloadPluginsUI != NULL;
+    }
+    return WuqinMenuRefreshHookInstalled && WuqinMenuRefreshLookup &&
+        WuqinMenuRefreshSquare && WuqinMenuRefreshIcon;
 }
 
-void wuqin_shellxhellobridge_installPluginNameRefresh(void) {
-    if (![NSThread isMainThread] || !wuqin_menurefresh_isSpringBoard()) return;
+BOOL wuqin_shellxhellobridge_installPluginNameRefresh(void) {
+    if (![NSThread isMainThread] || !wuqin_menurefresh_isSpringBoard()) return NO;
     wuqin_menurefresh_registerMetadataRequests();
-    if (wuqin_menurefresh_tryInstall()) return;
+    BOOL ready = wuqin_menurefresh_tryInstall() && WuqinMetadataRequestRegistered;
+    if (ready) {
+        if (WuqinMenuRefreshBundleObserver) {
+            [[NSNotificationCenter defaultCenter] removeObserver:WuqinMenuRefreshBundleObserver];
+            WuqinMenuRefreshBundleObserver = nil;
+        }
+        return WuqinMetadataRequestRegistered;
+    }
     if (!WuqinMenuRefreshBundleObserver) {
         WuqinMenuRefreshBundleObserver =
             [[NSNotificationCenter defaultCenter]
@@ -280,11 +291,8 @@ void wuqin_shellxhellobridge_installPluginNameRefresh(void) {
                             object:nil
                              queue:[NSOperationQueue mainQueue]
                         usingBlock:^(__unused NSNotification *notification) {
-            if (wuqin_menurefresh_tryInstall()) {
-                [[NSNotificationCenter defaultCenter]
-                    removeObserver:WuqinMenuRefreshBundleObserver];
-                WuqinMenuRefreshBundleObserver = nil;
-            }
+            (void)wuqin_shellxhellobridge_installPluginNameRefresh();
         }];
     }
+    return NO;
 }

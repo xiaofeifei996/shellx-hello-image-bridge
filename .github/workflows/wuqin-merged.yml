@@ -27,6 +27,7 @@ jobs:
           python3 scripts/verify.py --source-only
           python3 scripts/test_merge.py
           mkdir -p evidence
+          python3 scripts/test_startup_runtime.py | tee evidence/host-startup-runtime.txt
           python3 scripts/test_settings_command.py | tee evidence/settings-static.txt
           python3 scripts/test_settings_runtime.py | tee evidence/host-settings-runtime.txt
           python3 scripts/test_names_runtime.py | tee evidence/host-settings-names-runtime.txt

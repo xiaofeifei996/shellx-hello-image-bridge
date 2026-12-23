@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-extern void wuqin_shellxhellobridge_installSettingsCommand(void);
+extern BOOL wuqin_shellxhellobridge_installSettingsCommand(void);
 
 static unsigned WuqinChecks;
 static unsigned WuqinFailures;
