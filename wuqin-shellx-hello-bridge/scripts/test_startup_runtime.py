@@ -1,31 +1,25 @@
 #!/usr/bin/env python3
-"""Execute production C scheduling everywhere and real registration on macOS.
-No sleep, network, iOS injection or device/UI/power measurement.
-"""
+"""Run the real one-shot registration code with mock dependencies on macOS."""
 from pathlib import Path
-import os
-import shlex
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+if sys.platform != 'darwin':
+    print('SKIP: startup Objective-C registration fixture requires macOS; no iOS result.')
+    sys.exit(0)
+
 with tempfile.TemporaryDirectory(prefix='wuqin-startup-') as directory:
-    output = Path(directory)
-    cc = shlex.split(os.environ.get('CC', 'cc'))
-    subprocess.run([*cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                    str(ROOT / 'scripts/test_startup_scheduler.c'), '-o', str(output / 'scheduler')], check=True)
-    subprocess.run([str(output / 'scheduler')], check=True, timeout=20)
-    if sys.platform != 'darwin':
-        print('SKIP: startup Objective-C registration fixture requires macOS; C result above is not an Objective-C/iOS result.')
-    else:
-        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-fblocks', '-Wall', '-Wextra', '-Werror',
-                        '-I', str(ROOT / 'scripts/names-test-include'),
-                        '-framework', 'Foundation', '-framework', 'CoreGraphics',
-                        str(ROOT / 'scripts/test_startup_runtime.m'), '-o', str(output / 'runtime')], check=True)
-        for mode in ['immediate', 'partial-auth', 'partial-reject', 'never-auth',
-                     'native-late', 'manager-missing', 'launcher-late', 'menu-late',
-                     'url-late', 'preferences', 'preferences-partial',
-                     'preferences-missing', 'bad-collection', 'other-host', 'already-present',
-                     'existing-auth-late', 'existing-never-auth', 'existing-foreign']:
-            subprocess.run([str(output / 'runtime'), mode], check=True, timeout=20)
+    binary = Path(directory) / 'runtime'
+    subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-fblocks', '-Wall', '-Wextra', '-Werror',
+                    '-I', str(ROOT / 'scripts/names-test-include'),
+                    '-framework', 'Foundation', '-framework', 'CoreGraphics',
+                    str(ROOT / 'scripts/test_startup_runtime.m'), '-o', str(binary)], check=True)
+    for mode in ['immediate', 'deny-1', 'deny-2', 'deny-3', 'deny-4', 'deny-all',
+                 'manager-reject', 'manager-missing', 'manager-nil', 'bad-collection',
+                 'native-missing', 'launcher-missing', 'menu-missing', 'url-missing',
+                 'preferences', 'preferences-command-missing', 'preferences-names-missing',
+                 'preferences-both-missing', 'other-host', 'already-present',
+                 'existing-denied', 'existing-foreign']:
+        subprocess.run([str(binary), mode], check=True, timeout=20)

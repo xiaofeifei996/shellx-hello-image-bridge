@@ -5,7 +5,6 @@
 #include <notify.h>
 #include <string.h>
 #include <stdlib.h>
-#import "WuqinShellXHelloBridgeStartup.h"
 
 // Merged integration for Hello 6.8.0-8 and SHELLX 11.3.
 // Native Hello image actions are registered unchanged; the separate launcher
@@ -24,9 +23,7 @@
 - (id)plugins;
 @end
 
-static WuqinShellXHelloBridgeStartupState WuqinShellXHelloBridgeStartup;
 static NSMutableArray *WuqinShellXHelloBridgeRetainedActions;
-static BOOL WuqinShellXHelloBridgeLauncherRegistered;
 static BOOL WuqinShellXHelloBridgeLauncherPending;
 static NSTimeInterval WuqinShellXHelloBridgeLastTap = -1000;
 static NSUInteger WuqinShellXHelloBridgeRequestCount;
@@ -160,8 +157,6 @@ static void wuqin_shellxhellobridge_registerImageActions(
     NSSet *existing = wuqin_shellxhellobridge_existingIDs(collection);
     if (!existing) return;
     for (int action = 1; action <= 4; action++) {
-        unsigned stage = 1u << (action - 1);
-        if (wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, stage)) continue;
         NSString *identifier = [NSString stringWithFormat:@"cn.zqbb.snapper3.plugin.ai.action.%d", action];
         if ([existing containsObject:identifier]) {
             NSArray *values = [collection isKindOfClass:NSDictionary.class] ? [collection allValues]
@@ -174,13 +169,11 @@ static void wuqin_shellxhellobridge_registerImageActions(
                 if (!WuqinShellXHelloBridgeRetainedActions)
                     WuqinShellXHelloBridgeRetainedActions = [NSMutableArray array];
                 [WuqinShellXHelloBridgeRetainedActions addObject:plugin];
-                WuqinShellXHelloBridgeStartup.completed |= stage;
                 break;
             }
             continue; // Never register a duplicate ID, even if its owner is unsupported.
         }
-        // Only unfinished slots get a candidate. Authorization failures remain
-        // retryable; do not retain or permanently cache a rejected candidate.
+        // One candidate per missing ID. Never retain a rejected candidate.
         id<WuqinShellXHelloBridgeNativePlugin> plugin = [[helloClass alloc] init];
         [plugin setMySnapperAction_:action];
         if ([plugin mySnapperAction_] != action ||
@@ -194,7 +187,6 @@ static void wuqin_shellxhellobridge_registerImageActions(
             if (!WuqinShellXHelloBridgeRetainedActions)
                 WuqinShellXHelloBridgeRetainedActions = [NSMutableArray array];
             [WuqinShellXHelloBridgeRetainedActions addObject:plugin];
-            WuqinShellXHelloBridgeStartup.completed |= stage;
             NSLog(@"[WuqinShellXHelloBridge] Registered native image action %d", action);
         }
     }
@@ -202,23 +194,18 @@ static void wuqin_shellxhellobridge_registerImageActions(
 
 static void wuqin_shellxhellobridge_registerLauncher(
     id<WuqinShellXHelloBridgeNativeManager> manager) {
-    if (WuqinShellXHelloBridgeLauncherRegistered ||
-        !wuqin_shellxhellobridge_launcherAvailable()) return;
+    if (!wuqin_shellxhellobridge_launcherAvailable()) return;
     id collection = [manager plugins];
     if (![collection isKindOfClass:[NSArray class]] &&
         ![collection isKindOfClass:[NSDictionary class]] &&
         ![collection isKindOfClass:[NSSet class]]) return;
-    if (wuqin_shellxhellobridge_containsLauncher(collection)) {
-        WuqinShellXHelloBridgeLauncherRegistered = YES;
-        return;
-    }
+    if (wuqin_shellxhellobridge_containsLauncher(collection)) return;
     WuqinShellXHelloBridgeLauncherPlugin *plugin =
         [WuqinShellXHelloBridgeLauncherPlugin new];
     if (![plugin shouldRegister]) return;
     [manager registerPlugin:plugin];
     if (wuqin_shellxhellobridge_containsLauncher([manager plugins])) {
         WuqinShellXHelloBridgeRetainedLauncher = plugin;
-        WuqinShellXHelloBridgeLauncherRegistered = YES;
         NSLog(@"[WuqinShellXHelloBridge] independent launcher entry registered");
     }
 }
@@ -231,24 +218,14 @@ extern BOOL wuqin_shellxhellobridge_installPluginNameRefresh(void);
 static void wuqin_shellxhellobridge_registerAll(void) {
     NSCAssert([NSThread isMainThread], @"Registration must run on the main queue");
     if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Preferences"]) {
-        if (!wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, WuqinShellXHelloBridgeStartupCommand) &&
-            wuqin_shellxhellobridge_installSettingsCommand())
-            WuqinShellXHelloBridgeStartup.completed |= WuqinShellXHelloBridgeStartupCommand;
-        if (!wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, WuqinShellXHelloBridgeStartupNames) &&
-            wuqin_shellxhellobridge_installSettingsNames())
-            WuqinShellXHelloBridgeStartup.completed |= WuqinShellXHelloBridgeStartupNames;
+        (void)wuqin_shellxhellobridge_installSettingsCommand();
+        (void)wuqin_shellxhellobridge_installSettingsNames();
+        return;
     }
     if (![[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-    // Hook and notification readiness are independent of native plugin readiness.
-    if (!wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, WuqinShellXHelloBridgeStartupMenu) &&
-        wuqin_shellxhellobridge_installPluginNameRefresh())
-        WuqinShellXHelloBridgeStartup.completed |= WuqinShellXHelloBridgeStartupMenu;
-    if (!wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, WuqinShellXHelloBridgeStartupURL) &&
-        wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI))
-        WuqinShellXHelloBridgeStartup.completed |= WuqinShellXHelloBridgeStartupURL;
-    const unsigned plugins = WuqinShellXHelloBridgeStartupLauncher - 1u;
-    if (wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup,
-                                           plugins | WuqinShellXHelloBridgeStartupLauncher)) return;
+    // Menu and URL setup do not depend on native plugin availability.
+    (void)wuqin_shellxhellobridge_installPluginNameRefresh();
+    (void)wuqin_shellxhellobridge_installURLRouting(wuqin_shellxhellobridge_requestScreenshotUI);
     Class managerClass = NSClassFromString(@"SHELLXPluginManager");
     if (![managerClass respondsToSelector:@selector(sharedInstance)]) return;
     @try {
@@ -256,43 +233,22 @@ static void wuqin_shellxhellobridge_registerAll(void) {
             [(Class<WuqinShellXHelloBridgeNativeManager>)managerClass sharedInstance];
         if (!manager || ![manager respondsToSelector:@selector(registerPlugin:)] ||
             ![manager respondsToSelector:@selector(plugins)]) return;
-        if (!wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, plugins))
-            wuqin_shellxhellobridge_registerImageActions(manager);
-        if (!wuqin_shellxhellobridge_startupReady(&WuqinShellXHelloBridgeStartup, WuqinShellXHelloBridgeStartupLauncher)) {
-            wuqin_shellxhellobridge_registerLauncher(manager);
-            if (WuqinShellXHelloBridgeLauncherRegistered)
-                WuqinShellXHelloBridgeStartup.completed |= WuqinShellXHelloBridgeStartupLauncher;
-        }
+        wuqin_shellxhellobridge_registerImageActions(manager);
+        wuqin_shellxhellobridge_registerLauncher(manager);
     } @catch (NSException *exception) {
         NSLog(@"[WuqinShellXHelloBridge] Registration stopped (%@)", exception.name);
     }
 }
 
-static void wuqin_shellxhellobridge_scheduleNextStartup(void) {
-    double delay;
-    if (!wuqin_shellxhellobridge_startupNext(&WuqinShellXHelloBridgeStartup,
-                                            NSProcessInfo.processInfo.systemUptime, &delay)) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        @autoreleasepool {
-            wuqin_shellxhellobridge_registerAll();
-            // Only the previous attempt can enqueue its successor. No dormant
-            // 2/5/12/30-second callbacks remain once all required work succeeds.
-            wuqin_shellxhellobridge_scheduleNextStartup();
-        }
-    });
-}
-
 __attribute__((constructor)) static void wuqin_shellxhellobridge_initialize(void) {
     @autoreleasepool {
         NSString *host = [NSBundle mainBundle].bundleIdentifier;
-        unsigned required = [host isEqualToString:@"com.apple.springboard"]
-            ? WuqinShellXHelloBridgeStartupSpringBoard
-            : ([host isEqualToString:@"com.apple.Preferences"]
-                ? WuqinShellXHelloBridgeStartupPreferences : 0);
-        WuqinShellXHelloBridgeStartup = (WuqinShellXHelloBridgeStartupState){
-            .required = required, .startedAt = NSProcessInfo.processInfo.systemUptime
-        };
-        wuqin_shellxhellobridge_scheduleNextStartup();
+        if (![host isEqualToString:@"com.apple.springboard"] &&
+            ![host isEqualToString:@"com.apple.Preferences"]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @autoreleasepool {
+                wuqin_shellxhellobridge_registerAll();
+            }
+        });
     }
 }

@@ -24,7 +24,11 @@ def source():
     require('NSClassFromString(@"TBPJTG")' in text, 'Missing native Hello image class')
     require('NSClassFromString(@"JRCTXM")' in text and 'UEPXOD:' in text, 'Missing screenshot UI availability check')
     require('[plugin shouldRegister]' in text, 'Native registration decision must be respected')
-    require('dispatch_get_main_queue()' in text and 'dispatch_after(' in text, 'Registration/handoff must use main queue')
+    entry = text.split('__attribute__((constructor))', 1)[1]
+    require(entry.count('dispatch_async(dispatch_get_main_queue(), ^{') == 1 and
+            entry.count('wuqin_shellxhellobridge_registerAll();') == 1 and
+            'dispatch_after(' not in entry, 'Expected a single main-queue startup job')
+    require('dispatch_after(' in text.split('@implementation', 1)[0], 'Missing screenshot handoff')
     require(text.count('notify_post(') == 1, 'Launcher must post exactly once per accepted tap')
     require('cn.zqbb.hello.keyboard.ai.screenshot.notif' in text, 'Wrong Hello notification')
     require('[plugin processImage:' not in text, 'Bridge must not submit images itself')

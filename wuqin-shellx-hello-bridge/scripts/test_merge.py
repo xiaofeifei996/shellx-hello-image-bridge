@@ -48,9 +48,22 @@ check(SRC.count('notify_post(') == 1, 'exactly one notification post site')
 check('WuqinShellXHelloBridgeLauncherPending ||' in SRC, 'pending guard')
 check('dispatch_after(' in SRC and '(int64_t)(0.0 * NSEC_PER_SEC)' in SRC, '0ms async handoff')
 check('not a UI result' in SRC, 'notification success is not UI success')
-check('deadlines[] = {0, 2, 5, 12, 30};' in (ROOT / 'Sources/WuqinShellXHelloBridgeStartup.h').read_text() and
-      'wuqin_shellxhellobridge_startupNext(' in SRC, 'finite success-stopping startup retries')
+# Only a single, non-delayed constructor job may perform registration. The
+# screenshot handoff above runs on user input and is deliberately separate.
 check(SRC.count('__attribute__((constructor))') == 1, 'one dylib constructor')
+entry = SRC.split('__attribute__((constructor))', 1)[1]
+startup = SRC.split('static void wuqin_shellxhellobridge_registerImageActions(', 1)[1]
+check(entry.count('dispatch_async(dispatch_get_main_queue(), ^{') == 1 and
+      startup.count('dispatch_async(') == 1 and
+      entry.count('wuqin_shellxhellobridge_registerAll();') == 1 and
+      SRC.count('wuqin_shellxhellobridge_registerAll();') == 1,
+      'one asynchronous main-queue registration, no successor')
+check(not any(term in startup for term in ('dispatch_after', 'dispatch_source_', 'NSTimer',
+          'afterDelay:', 'systemUptime', 'dispatch_time(')), 'no startup timers or deadlines')
+check(not (ROOT / 'Sources/WuqinShellXHelloBridgeStartup.h').exists() and
+      not any(term in SRC for term in ('WuqinShellXHelloBridgeStartup', 'scheduleNextStartup',
+          'startupNext', 'startupReady', 'WuqinShellXHelloBridgeLauncherRegistered')),
+      'no retry scheduler or cross-attempt flags')
 
 # One package, one dylib, bounded SpringBoard + Settings injection, no skill-derived naming.
 check('Package: com.wuqin.shellxhellobridge' in CONTROL, 'wuqin Debian package identity')
