@@ -26,6 +26,10 @@ THEOS=/path/to/roothide-theos sh build.sh roothide
 
 The workflow pins the RootHide Theos revision and SDK source checkout. CI compiles only arm64e and requires a thin arm64e Mach-O dylib inside the deb, then performs offline package-structure and CodeDirectory code-page checks. These are not CMS/iOS trust or device-load validation.
 
+## Size check (RootHide arm64e)
+
+Release builds use `-Oz`, full LTO and `-dead_strip`. Keep the launcher's Objective-C registration and one initializer in the signed dylib. Check `macho[0].layout` in `evidence/package-verification.json`: compare the 16 KiB page-aligned segment sizes with build 52 (112 KiB, including a 64 KiB `__TEXT`, with 28,988 bytes of `__text`). Target: 96 KiB or less. A smaller file or instruction section alone does not mean a page was saved. This is a static mapping estimate, not RSS, private footprint or heap usage. Repeat the startup, menu, Preferences and URL checks on the device before acceptance.
+
 ## Local checks
 
 ```sh

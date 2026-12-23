@@ -133,9 +133,28 @@ def macho(thin):
     require(m == 0xfeedfacf and cpu == 0x100000c and (sub & 0xffffff) == 2 and kind == 6,
             'Expected a thin arm64e dylib, not arm64 or a universal binary')
     pos, ident, loads, sig = 32, None, [], None
+    page = 16 * 1024
+    segments, sections = {}, {}
     for _ in range(ncmds):
         cmd, size = struct.unpack_from('<II', thin, pos)
         require(size >= 8 and pos + size <= 32 + cmdsize <= len(thin), 'Invalid load command')
+        if cmd == 0x19:  # LC_SEGMENT_64: measure the signed library, not the deb.
+            require(size >= 72, 'Short segment command')
+            raw, va, vs, off, fs, _, prot, count, attrs = struct.unpack_from('<16s4Q4I', thin, pos + 8)
+            seg = raw.rstrip(b'\0').decode('ascii')
+            require(size == 72 + 80 * count and off + fs <= len(thin) and fs <= vs,
+                    'Invalid segment file range or section count')
+            require(seg not in segments and va % page == 0 and vs > 0, 'Duplicate or unaligned segment')
+            require(not (prot & 2 and prot & 4), 'Unexpected writable executable segment')
+            if seg == '__DATA_CONST':
+                require(attrs & 0x10, 'Expected read-only-after-fixups data')
+            segments[seg] = (va, ((vs + page - 1) // page) * page)
+            for i in range(count):
+                raw, owner, addr, length = struct.unpack_from('<16s16sQQ', thin, pos + 72 + 80*i)
+                key = (seg, raw.rstrip(b'\0').decode('ascii'))
+                require(owner.rstrip(b'\0').decode('ascii') == seg and va <= addr <= addr + length <= va + vs,
+                        'Section outside its segment')
+                sections[key] = length
         if cmd in (0xd, 0xc, 0x80000018, 0x8000001f):
             stringoff = struct.unpack_from('<I', thin, pos + 8)[0]
             value = thin[pos + stringoff:pos + size].split(b'\0', 1)[0].decode()
@@ -150,8 +169,20 @@ def macho(thin):
     require(ident and ident.startswith('@loader_path/.jbroot/'), 'Missing RootHide install name')
     require(not any('/var/jb/' in x for x in loads), 'Rootless load path in RootHide package')
     require(sig is not None, 'Unsigned dylib')
+    require({'__TEXT', '__DATA_CONST', '__DATA', '__LINKEDIT'} <= segments.keys(), 'Missing segment')
+    end = 0
+    for va, mapped in sorted(segments.values()):
+        require(va == end, 'Unexpected segment gap or overlap')
+        end = va + mapped
+    require(sections.get(('__TEXT', '__init_offsets')) == 4, 'Expected a single initializer')
+    require(sections.get(('__DATA_CONST', '__objc_classlist'), 0) >= 8 and
+            b'WuqinShellXHelloBridgeLauncherPlugin\0' in thin, 'Missing launcher class')
+    code = sections.get(('__TEXT', '__text'), 0)
+    require(code > 0, 'Missing instructions')
+    layout = {'dylib_bytes': len(thin), 'page_bytes': page, 'mapped_bytes': end,
+              'segment_bytes': {k: v[1] for k, v in segments.items()}, 'instruction_bytes': code}
     return [{'architecture': 'arm64e', 'cpu_subtype': sub, 'install_name': ident,
-             'loads': loads, 'signatures': signature(thin, *sig)}]
+             'loads': loads, 'signatures': signature(thin, *sig), 'layout': layout}]
 
 def package(path):
     data = path.read_bytes()
